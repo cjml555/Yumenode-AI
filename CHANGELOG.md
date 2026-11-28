@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
+  activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña
+  «Modelos libres» → «Descargar modelo» → 4 s → pestaña Chat → 9 s → contar el ANR en logcat.
+
+### Fixed (verificado)
+- **ANR con descarga activa — cerrado.** La causa era un `IllegalArgumentException` al levantar
+  `SystemForegroundService` de WorkManager (faltaba `android:foregroundServiceType="dataSync"` en
+  el manifiesto fusionado, que Android 14+ exige); el proceso moría y el sistema lo reportaba como
+  «no responde». Arreglado en `e0482a9` y publicado en 1.4.18.
+- Comprobado con `tools/anr-repro.sh` (protocolo determinista): **10/10 intentos con ANR** en
+  builds anteriores al arreglo (v1.4.15, v1.4.16, v1.4.17) y **0/3** en un build fresco del árbol
+  arreglado, con descargas reales de 14–16 MB. En el APK:
+  `aapt2 dump xmltree --file AndroidManifest.xml | grep foregroundServiceType` → `0x00000001`.
+
+## [1.4.22] - 2026-11-28
+
+### Added
 - **Tool calling nativo**: las peticiones con `tools` se atienden primero con la plantilla de
   herramientas del propio modelo (`enableJinja` al cargar + `withToolsJson` por el camino chat),
   así que el `tool_calls` que recibe el cliente lo produce el parser de llama.cpp —nombre y
@@ -24,19 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pero un cliente HTTP estricto (Python `urllib`) veía el cuerpo truncado
   (`IncompleteRead`). El camino SSE que ya existía sí lo escribía; el nuevo no.
 
-- `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
-  activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña
-  «Modelos libres» → «Descargar modelo» → 4 s → pestaña Chat → 9 s → contar el ANR en logcat.
-
-### Fixed (verificado)
-- **ANR con descarga activa — cerrado.** La causa era un `IllegalArgumentException` al levantar
-  `SystemForegroundService` de WorkManager (faltaba `android:foregroundServiceType="dataSync"` en
-  el manifiesto fusionado, que Android 14+ exige); el proceso moría y el sistema lo reportaba como
-  «no responde». Arreglado en `e0482a9` y publicado en 1.4.18.
-- Comprobado con `tools/anr-repro.sh` (protocolo determinista): **10/10 intentos con ANR** en
-  builds anteriores al arreglo (v1.4.15, v1.4.16, v1.4.17) y **0/3** en un build fresco del árbol
-  arreglado, con descargas reales de 14–16 MB. En el APK:
-  `aapt2 dump xmltree --file AndroidManifest.xml | grep foregroundServiceType` → `0x00000001`.
+### Verified (dispositivo, Edge 50 Fusion · Qwen2.5-0.5B Q4_K_M)
+- «¿Qué tiempo hace en Toluca?» con `tools` → `finish_reason: "tool_calls"`,
+  `get_weather({"city": "Toluca"})` (nombre y argumentos del parser del modelo).
+- «¿Cuánto es 2+2?» → texto (`stop`) sin llamada.
+- `tool_choice: "required"` → llamada forzada (por el sobre, que es quien lo garantiza).
+- Vuelta con `{"role":"tool","tool_call_id":…,"content":"22 grados y soleado"}` → respuesta con
+  ese dato, entendiendo el historial con `tool_calls`.
+- `stream: true` con `tools` → chunks de rol, `tool_calls` y `finish_reason`, cuerpo cerrado.
+- `tools/api-smoke.sh` **12/12**; `:app:testFreeDebugUnitTest` **400, 0 fallos**.
 
 ## [1.4.21] - 2026-11-28
 
