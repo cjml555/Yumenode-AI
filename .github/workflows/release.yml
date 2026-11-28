@@ -28,6 +28,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Un runner colgado dejaba el release "in_progress" indefinidamente (pasó: 45 min sin
+    # avanzar y sin publicar). Con tope, falla y se ve, en vez de quedarse quieto.
+    timeout-minutes: 75
 
     # `secrets` no se puede evaluar en un `if:`, así que se expone como env y
     # el paso se condiciona a esa variable.
