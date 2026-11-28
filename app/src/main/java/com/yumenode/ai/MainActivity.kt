@@ -559,13 +559,52 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
 
     /** Draw page (text-to-image / image-to-image), lazily loaded */
     internal var drawPageInternal: DrawPage? = null
-    private lateinit var appBarMenu: View
+    private lateinit var appBarMenu: TextView
     private lateinit var appBarPlus: View
     private lateinit var drawerPanel: LinearLayout
     private lateinit var drawerMask: View
     private lateinit var drawerBody: LinearLayout
     private val navIcons = mutableListOf<TextView>()
     private val navLabels = mutableListOf<TextView>()
+
+    // ---- Navegación: 4 raíces con pila propia (opción B) ----
+    /** Claves de pantalla: raíces y las que se apilan dentro de ellas. */
+    private val navStack = mutableListOf("chat")
+    private val navIconViews = mutableListOf<ImageView>()
+    private lateinit var navCrumb: TextView
+    private lateinit var navActions: android.widget.LinearLayout
+
+    /** Raíz a la que pertenece una pantalla. */
+    private fun rootOf(key: String): String = when (key) {
+        "download" -> "models"
+        "gallery" -> "draw"
+        else -> key
+    }
+
+    /** Vista de cada pantalla; todas existen ya, se muestran u ocultan. */
+    private fun screenView(key: String): View = when (key) {
+        "chat" -> tabChat
+        "models" -> tabModels
+        "draw" -> tabDraw
+        "settings" -> tabSettings
+        "download" -> tabDownload
+        "gallery" -> tabGallery
+        else -> tabChat
+    }
+
+    private fun screenTitle(key: String): String = getString(
+        when (key) {
+            "chat" -> R.string.s_074
+            "models" -> R.string.s_nav_models
+            "draw" -> R.string.s_150
+            "settings" -> R.string.s_381
+            "download" -> R.string.s_454
+            else -> R.string.s_499
+        }
+    )
+
+    /** Índice de raíz -> clave. */
+    private val rootKeys = listOf("chat", "models", "draw", "settings")
     private val savedContainerInternal: LinearLayout get() = modelsPage.savedContainer
     private val modelInfoTextInternal: TextView get() = modelsPage.modelInfoText
     private lateinit var tabDownload: View
@@ -902,7 +941,8 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         val restoreTab = chatPrefs().getInt("restoreTab", -1)
         if (restoreTab in 0..5) {
             chatPrefs().edit().remove("restoreTab").apply()
-            switchTab(restoreTab)
+            // Índices viejos (3 descargas, 4 galería, 5 ajustes) se pliegan a su raíz nueva.
+            switchTab(when (restoreTab) { 3 -> 1; 4 -> 2; else -> restoreTab })
         }
         handleShareIntent(intent)
     }
@@ -1055,7 +1095,23 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
             r1.addView(premiumBtn, wrapWrap())
         }
         bar.addView(r1, matchWrap())
+                // Rastro de navegación («Modelos › Buscar modelos») y acciones de la raíz.
+        navCrumb = TextView(this).apply {
+            textSize = 11.5f
+            setTextColor(C_SUBTEXT)
+            setPadding(dp(2), dp(4), 0, 0)
+            visibility = View.GONE
+        }
+        bar.addView(navCrumb, matchWrap())
+        navActions = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+            visibility = View.GONE
+        }
+        bar.addView(navActions, matchWrap())
+
         return bar
+
     }
 
     /** Models page: select/load model + backend selection. */
@@ -1320,34 +1376,41 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
             setBackgroundColor(C_CARD)
             elevation = dp(6).toFloat()
         }
+        // Cuatro raíces: lo secundario (Galería, Buscar modelos, Servidor) vive dentro de su raíz.
         val items = listOf(
-            Triple("💬", getString(R.string.s_074), 0),
-            Triple("🧠", getString(R.string.s_124), 1),
-            Triple("🎨", getString(R.string.s_150), 2),
-            Triple("⬇️", getString(R.string.s_454), 3),
-            Triple("🖼️", getString(R.string.s_499), 4),
-            Triple("⚙️", getString(R.string.s_381), 5),
+            Triple(R.drawable.ic_nav_chat, R.string.s_074, 0),
+            Triple(R.drawable.ic_nav_models, R.string.s_nav_models, 1),
+            Triple(R.drawable.ic_nav_draw, R.string.s_150, 2),
+            Triple(R.drawable.ic_nav_settings, R.string.s_381, 3),
         )
-        for ((icon, label, idx) in items) {
+        for ((icon, labelRes, idx) in items) {
+            val label = getString(labelRes)
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 isClickable = true
+                isFocusable = true
                 setPadding(0, dp(7), 0, dp(7))
+                minimumHeight = dp(48)
                 setOnClickListener { switchTab(idx) }
                 contentDescription = label
             }
-            val iconTv = TextView(this).apply { text = icon; textSize = 17f; gravity = Gravity.CENTER }
+            val iconView = ImageView(this).apply {
+                setImageResource(icon)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setColorFilter(C_SUBTEXT)
+            }
             val labelTv = TextView(this).apply {
                 text = label
-                textSize = 10f
-                maxLines = 2
+                textSize = 12f
+                maxLines = 1
                 gravity = Gravity.CENTER
-                setPadding(0, dp(1), 0, 0)
+                setPadding(0, dp(2), 0, 0)
+                setTextColor(C_SUBTEXT)
             }
-            item.addView(iconTv, matchWrap())
+            item.addView(iconView, LinearLayout.LayoutParams(dp(22), dp(22)))
             item.addView(labelTv, matchWrap())
-            navIcons += iconTv
+            navIconViews += iconView
             navLabels += labelTv
             nav.addView(item, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
@@ -1356,28 +1419,90 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
 
     override fun switchTab(index: Int) {
         Trace.tlog("switchTab $index inicio")
-        currentTab = index
-        tabChat.visibility = if (index == 0) View.VISIBLE else View.GONE
-        tabModels.visibility = if (index == 1) View.VISIBLE else View.GONE
-        tabDraw.visibility = if (index == 2) View.VISIBLE else View.GONE
-        tabDownload.visibility = if (index == 3) View.VISIBLE else View.GONE
-        tabGallery.visibility = if (index == 4) View.VISIBLE else View.GONE
-        tabSettings.visibility = if (index == 5) View.VISIBLE else View.GONE
-        // When switching to the models page, refresh the draw model / LoRA lists so state isn't stale after import
-        if (index == 1) { refreshDrawModelsInternal(); refreshLoraUi(); refreshTaggerUi(); refreshApiUi(); refreshDrawApiUi() }
-        // Refresh the list when switching to the downloads page
-        if (index == 3) { downloadPage?.refresh() }
-        if (index == 4) { galleryPage?.refresh() }
-        inputBar.visibility = if (index == 0) View.VISIBLE else View.GONE
-        val isChat = index == 0
-        appBarMenu.visibility = if (isChat) View.VISIBLE else View.INVISIBLE
-        appBarPlus.visibility = if (isChat) View.VISIBLE else View.INVISIBLE
-        for (i in navIcons.indices) {
-            val c = if (i == currentTab) C_PRIMARY else C_SUBTEXT
-            navIcons[i].setTextColor(c)
-            navLabels[i].setTextColor(c)
+        // Cuatro raíces; cualquier índice viejo (3..5) se pliega a su raíz.
+        val root = index.coerceIn(0, 3)
+        navStack.clear()
+        navStack.add(rootKeys[root])
+        renderNav()
+    }
+
+    /** Apila una pantalla dentro de la raíz actual (p. ej. «Buscar modelos»). */
+    private fun pushScreen(key: String) {
+        if (navStack.lastOrNull() == key) return
+        navStack.add(key)
+        renderNav()
+    }
+
+    /** Vuelve atrás: pila -> raíz -> Chat -> salir. */
+    private fun popScreen(): Boolean {
+        if (navStack.size > 1) {
+            navStack.removeAt(navStack.size - 1)
+            renderNav()
+            return true
         }
-        if (index == 0) chatScrollManager?.scrollToBottom()
+        if (navStack.lastOrNull() != "chat") {
+            switchTab(0)
+            return true
+        }
+        return false
+    }
+
+    override fun onBackPressed() {
+        if (popScreen()) return
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
+    }
+
+    /**
+     * Pinta el estado de navegación: una sola pantalla visible, la barra inferior marcando la
+     * raíz, y el rastro «Raíz › Pantalla» con la flecha de vuelta cuando hay algo apilado.
+     */
+    private fun renderNav() {
+        val key = navStack.lastOrNull() ?: "chat"
+        val root = rootOf(key)
+        Trace.tlog("renderNav $key (pila ${navStack.size})")
+        for (k in listOf("chat", "models", "draw", "settings", "download", "gallery")) {
+            screenView(k).visibility = if (k == key) View.VISIBLE else View.GONE
+        }
+        val rootIdx = rootKeys.indexOf(root).coerceAtLeast(0)
+        currentTab = rootIdx
+        val subiendo = navStack.size > 1
+        inputBar.visibility = if (key == "chat") View.VISIBLE else View.GONE
+        appBarPlus.visibility = if (key == "chat") View.VISIBLE else View.INVISIBLE
+        // La izquierda es «menú» en la raíz y «volver» cuando hay una pantalla apilada.
+        appBarMenu.text = if (subiendo) "‹" else "☰"
+        appBarMenu.contentDescription =
+            getString(if (subiendo) R.string.s_nav_back else R.string.s_a11y_menu)
+        appBarMenu.setOnClickListener { if (subiendo) popScreen() else openDrawer() }
+        if (::navCrumb.isInitialized) {
+            navCrumb.text = screenTitle(root) + " › " + screenTitle(key)
+            navCrumb.visibility = if (subiendo) View.VISIBLE else View.GONE
+        }
+        if (::navActions.isInitialized) {
+            navActions.removeAllViews()
+            when (root) {
+                "models" if !subiendo -> navActions.addView(
+                    ui.smallButton(getString(R.string.s_nav_browse)) { pushScreen("download") }
+                )
+                "draw" if !subiendo -> navActions.addView(
+                    ui.smallButton(getString(R.string.s_nav_gallery)) { pushScreen("gallery") }
+                )
+            }
+            navActions.visibility = if (navActions.childCount > 0) View.VISIBLE else View.GONE
+            android.util.Log.d("YumeNav", "acciones root=$root subiendo=$subiendo hijos=${navActions.childCount}")
+        }
+        for (i in navIconViews.indices) {
+            val c = if (i == rootIdx) C_PRIMARY else C_SUBTEXT
+            navIconViews[i].setColorFilter(c)
+            navLabels.getOrNull(i)?.setTextColor(c)
+        }
+        // Refrescos al entrar: los de siempre, pero solo de la pantalla que se muestra.
+        when (key) {
+            "models" -> { refreshDrawModelsInternal(); refreshLoraUi(); refreshTaggerUi(); refreshApiUi(); refreshDrawApiUi() }
+            "download" -> downloadPage?.refresh()
+            "gallery" -> galleryPage?.refresh()
+            "chat" -> chatScrollManager?.scrollToBottom()
+        }
     }
 
     // ---- Left chat drawer ----

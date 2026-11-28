@@ -50,6 +50,7 @@
     </queries>
 
     <application
+        android:enableOnBackInvokedCallback="false"
             xmlns:tools="http://schemas.android.com/tools"
             android:name=".YumenodeApp"
             android:label="Yumenode AI"

@@ -1,6 +1,6 @@
 # Rework de navegación — plan
 
-Estado: propuesta, sin código. Base: lectura del árbol actual (`MainActivity.kt`, 2 398 líneas) y
+Estado: **opción B elegida**. F1 (navegación de 4 raíces, rastro y «atrás») implementada y verificada en dispositivo; F2 (reparto interno de Modelos) pendiente. Base: lectura del árbol actual (`MainActivity.kt`, 2 398 líneas) y
 medidas tomadas en el Edge 50 Fusion.
 
 ## 1. Diagnóstico (lo que hay hoy)
@@ -48,7 +48,7 @@ Mantener el esquema de `View`s y reorganizar:
 Coste: medio. Riesgo: bajo (todo detrás de las interfaces actuales). Ganancia: 6 → 5 destinos, cada
 uno con un propósito, y el arranque deja de construir cinco pantallas que quizá no se abran.
 
-### Opción B — Profunda
+### Opción B — Profunda (elegida)
 
 Fragments + Navigation Component con 4 raíces (Chat · Modelos · Dibujar · Ajustes) y subnavegación
 (Descargas dentro de Modelos, Galería dentro de Dibujar, Servidor dentro de Ajustes), pila real y

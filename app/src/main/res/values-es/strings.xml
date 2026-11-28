@@ -733,4 +733,8 @@
     <string name="saved_peers">Guardados %1$d pares</string>
     <string name="deleted_value">Borrado: %1$s</string>
     <string name="saved_value">Guardado: %1$s</string>
+    <string name="s_nav_back">Volver</string>
+    <string name="s_nav_browse">Buscar modelos</string>
+    <string name="s_nav_gallery">Galería</string>
+    <string name="s_nav_models">Modelos</string>
 </resources>

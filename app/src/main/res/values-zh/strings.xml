@@ -720,4 +720,8 @@
     <string name="saved_peers">已保存 %1$d 个对等设备</string>
     <string name="deleted_value">已删除：%1$s</string>
     <string name="saved_value">已保存：%1$s</string>
+    <string name="s_nav_back">返回</string>
+    <string name="s_nav_browse">浏览模型</string>
+    <string name="s_nav_gallery">相册</string>
+    <string name="s_nav_models">模型</string>
 </resources>

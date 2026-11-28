@@ -85,6 +85,19 @@ Mismo prompt de 1 329 tokens, reiniciando la app entre las dos medidas:
 procesar. El slot se escribe al pausar (8,5 MB para esa conversación); un guardado sin
 generación previa produce 36 B, que es un KV vacío y no un fallo.
 
+### Changed
+- **Navegación reworkeada (opción B): cuatro raíces con pila real.** Chat · Modelos · Dibujar ·
+  Ajustes, y lo secundario dentro de su raíz: la galería se abre desde Dibujar y el catálogo desde
+  Modelos, ambos como pantallas apiladas con rastro «Raíz › Pantalla» y flecha de vuelta.
+  - La barra inferior deja los emoji y usa **iconos vectoriales** (chat, cubo, lápiz, engranaje),
+    etiqueta a 12 sp en una línea y área táctil de 48 dp con estado de selección por color.
+  - **«Atrás» ahora hace lo que se espera**: cierra la sub-pantalla, si no vuelve a Chat, y solo
+    entonces sale. Antes no existía y desde cualquier pestaña cerraba la app.
+  - Causa de que no existiera: con `targetSdk=36` el sistema usa *predictive back* y no llama a
+    `onBackPressed`; se declara `android:enableOnBackInvokedCallback="false"` para recuperar el
+    camino clásico, que es el que esta app puede controlar.
+  - Los índices de pestaña guardados (3 descargas, 4 galería, 5 ajustes) se pliegan a su raíz.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added

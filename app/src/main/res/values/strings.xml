@@ -732,4 +732,8 @@
     <string name="saved_peers">Saved %1$d peer(s)</string>
     <string name="deleted_value">Deleted: %1$s</string>
     <string name="saved_value">Saved: %1$s</string>
+    <string name="s_nav_back">Back</string>
+    <string name="s_nav_browse">Browse models</string>
+    <string name="s_nav_gallery">Gallery</string>
+    <string name="s_nav_models">Models</string>
 </resources>
