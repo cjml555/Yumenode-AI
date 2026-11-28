@@ -18,6 +18,67 @@ import org.json.JSONObject
  */
 object ToolCalling {
 
+    /**
+     * Rescata una llamada que el modelo escribió **como texto** (`{"name": …, "arguments": {…}}`).
+     *
+     * Los modelos entrenados solo para código (Qwen2.5-Coder y compañía) no han visto herramientas y
+     * contestan el JSON en el cuerpo del mensaje. Se acepta solo si el nombre es una herramienta
+     * declarada y los argumentos son un objeto: si no encaja, la respuesta se deja intacta.
+     */
+    /** Objetos `{…}` equilibrados del texto, respetando cadenas y escapes. */
+    private fun objetosJson(texto: String): List<String> {
+        val out = mutableListOf<String>()
+        var i = 0
+        while (i < texto.length) {
+            if (texto[i] != '{') { i++; continue }
+            var nivel = 0
+            var enCadena = false
+            var escapa = false
+            var j = i
+            while (j < texto.length) {
+                val c = texto[j]
+                if (enCadena) {
+                    when {
+                        escapa -> escapa = false
+                        c == '\\' -> escapa = true
+                        c == '"' -> enCadena = false
+                    }
+                } else when (c) {
+                    '"' -> enCadena = true
+                    '{' -> nivel++
+                    '}' -> {
+                        nivel--
+                        if (nivel == 0) { out.add(texto.substring(i, j + 1)); break }
+                    }
+                }
+                j++
+            }
+            if (j >= texto.length) break
+            i = j + 1
+        }
+        return out
+    }
+
+    fun salvageCall(content: String, tools: List<Tool>): NativeToolCall? {
+        if (content.isBlank() || tools.isEmpty()) return null
+        val sinCerca = content.trim()
+            .removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        // El objeto puede venir suelto o dentro de una cerca de código con texto alrededor.
+        val candidatos = listOf(sinCerca) + objetosJson(sinCerca)
+        for (texto in candidatos) {
+            val obj = runCatching { JSONObject(texto) }.getOrNull() ?: continue
+            val nombre = obj.optString("name").ifEmpty { obj.optString("tool") }
+            val args = obj.optJSONObject("arguments") ?: obj.optJSONObject("parameters") ?: continue
+            val declarada = tools.firstOrNull { it.name == nombre } ?: continue
+            return NativeToolCall(
+                id = "call_rescate_" + (System.nanoTime() and 0xFFFFFF),
+                name = declarada.name,
+                arguments = args.toString(),
+            )
+        }
+        return null
+    }
+
     /** Una herramienta declarada por el cliente, en formato OpenAI. */
     data class Tool(
         val name: String,

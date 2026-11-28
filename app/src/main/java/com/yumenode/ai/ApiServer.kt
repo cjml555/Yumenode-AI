@@ -835,11 +835,21 @@ class ApiServer(
             }.getOrNull()
             val faltaLlamadaObligatoria =
                 ToolCalling.toolChoiceRequired(req) && (nativeTurn?.calls?.isEmpty() != false)
-            if (nativeTurn != null && !faltaLlamadaObligatoria &&
-                (nativeTurn.calls.isNotEmpty() || nativeTurn.content.isNotBlank())
+            // Un modelo sin entrenamiento de herramientas puede escribir la llamada como texto:
+            // se rescata si el nombre es una herramienta declarada, en vez de devolver JSON crudo.
+            val rescatada = if (nativeTurn != null && nativeTurn.calls.isEmpty()) {
+                ToolCalling.salvageCall(nativeTurn.content, ToolCalling.parseTools(req))
+            } else null
+            val turno = if (rescatada != null) ChatCore.NativeTurn(
+                content = "", calls = listOf(rescatada), finish = "tool_calls",
+            ) else nativeTurn
+            val faltaAhora = ToolCalling.toolChoiceRequired(req) && (turno?.calls?.isEmpty() != false)
+            if (turno != null && !faltaAhora &&
+                (turno.calls.isNotEmpty() || turno.content.isNotBlank())
             ) {
-                lastRequest += " · nativo"
-                respondNative(s, nativeTurn, stream, messages, id, model, created, req)
+                lastRequest += if (rescatada != null) " · nativo (rescatada)" else " · nativo"
+                if (rescatada != null) android.util.Log.i("YumenodeTools", "llamada rescatada del texto: ${rescatada.name}")
+                respondNative(s, turno, stream, messages, id, model, created, req)
                 return
             }
             // `tool_choice: required` no lo impone el servidor embebido: si el modelo no llamó,

@@ -288,4 +288,40 @@ class ToolCallingTest {
         assertTrue(ToolCalling.matchesTopType("{\"a\":1}", "object"))
         assertFalse(ToolCalling.matchesTopType("[1]", "object"))
     }
+
+    // ---- rescate de una llamada escrita como texto (modelos sin entrenamiento de herramientas) ----
+
+    private fun herramienta(nombre: String) = ToolCalling.Tool(
+        name = nombre,
+        description = "prueba",
+        parameters = JSONObject("""{"type":"object","properties":{"city":{"type":"string"}}}"""),
+    )
+
+    @Test fun rescata_una_llamada_entre_cercas_de_codigo() {
+        val texto = "```json\n{\"name\": \"get_weather\", \"arguments\": {\"city\": \"Toluca\"}}\n```"
+        val call = ToolCalling.salvageCall(texto, listOf(herramienta("get_weather")))
+        assertTrue(call != null)
+        assertEquals("get_weather", call!!.name)
+        assertEquals("Toluca", JSONObject(call.arguments).getString("city"))
+    }
+
+    @Test fun rescata_el_json_suelto_tras_prosa() {
+        val texto = "Claro, uso la herramienta: {\"name\": \"get_weather\", \"arguments\": {\"city\": \"Metepec\"}}"
+        val call = ToolCalling.salvageCall(texto, listOf(herramienta("get_weather")))
+        assertEquals("Metepec", JSONObject(call!!.arguments).getString("city"))
+    }
+
+    @Test fun no_inventa_llamadas_a_herramientas_no_declaradas() {
+        val texto = "{\"name\": \"borrar_todo\", \"arguments\": {\"path\": \"/\"}}"
+        assertNull(ToolCalling.salvageCall(texto, listOf(herramienta("get_weather"))))
+    }
+
+    @Test fun un_texto_normal_no_es_una_llamada() {
+        assertNull(ToolCalling.salvageCall("La suma de 2 y 2 es 4.", listOf(herramienta("get_weather"))))
+    }
+
+    @Test fun sin_argumentos_como_objeto_no_se_rescata() {
+        val texto = "{\"name\": \"get_weather\", \"arguments\": \"Toluca\"}"
+        assertNull(ToolCalling.salvageCall(texto, listOf(herramienta("get_weather"))))
+    }
 }

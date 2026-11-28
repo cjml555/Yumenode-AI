@@ -246,6 +246,13 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Fixed
+- **Tool calling con modelos que no saben hacerlo**: un coder (Qwen2.5-Coder) contestaba la llamada
+  como texto (`{"name": "get_weather", "arguments": {…}}`) y el cliente recibía JSON crudo. Ahora se
+  rescata: si el nombre es una herramienta declarada y los argumentos son un objeto, se devuelve
+  `tool_calls` con `finish_reason: "tool_calls"`. Extracción por conteo de llaves (respetando cadenas y
+  escapes), 5 tests, y verificado en el teléfono en `auto` y en `required`.
+
 ### Fixed (catálogo)
 - **Tamaños que no coincidían con el fichero real**, comprobando las 29 entradas con HEAD:
   `qwen-3-4b-litert` declaraba 2,66 GB cuando el fichero pesa **2,27 GB** — una descarga completa se
