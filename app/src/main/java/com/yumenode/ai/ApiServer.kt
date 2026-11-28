@@ -406,8 +406,11 @@ class ApiServer(
         val schema = if (ChatCore.supportsJsonSchema()) ToolCalling.responseFormatSchema(req) else null
 
         if (!stream) {
+            val tokenLogprobs = if ((req.opt("logprobs") as? Number) != null) ArrayList<net.ladenthin.llama.value.TokenLogprob>() else null
             val answer = runCatching {
-                runBlocking { ChatCore.generate(messages, sampling.temperature, sampling.maxTokens, onDelta = {}, jsonSchema = schema) }
+                runBlocking { ChatCore.generate(messages, sampling.temperature, sampling.maxTokens, onDelta = {}, jsonSchema = schema,
+                    opts = SamplingParams.from(req),
+                    onLogprob = tokenLogprobs?.let { list -> { t: net.ladenthin.llama.value.TokenLogprob -> list.add(t) } }) }
             }.getOrElse { e ->
                 respondJson(s, 500, OpenAiApi.error(e.message ?: e.javaClass.simpleName, OpenAiApi.ErrorType.SERVER))
                 return
@@ -419,7 +422,10 @@ class ApiServer(
                 .put("completion_tokens", u?.completion ?: estimateTokens(answer.length))
                 .put("total_tokens", u?.let { it.prompt + it.completion }
                     ?: estimateTokens(prompt.length + answer.length))
-            respondJson(s, 200, OpenAiApi.textCompletion(id, model, created, answer, usage))
+            val lps = tokenLogprobs?.takeIf { it.isNotEmpty() }?.let {
+                OpenAiApi.textLogprobs(it, includeTop = (req.opt("logprobs") as? Number)?.toInt()?.let { it > 1 } == true)
+            }
+            respondJson(s, 200, OpenAiApi.textCompletion(id, model, created, answer, usage, lps))
             return
         }
         val out = s.getOutputStream()
@@ -539,6 +545,13 @@ class ApiServer(
         }
 
         val stream = req.optBoolean("stream", false)
+        val wantsLogprobs = (req.opt("logprobs") as? Boolean) == true
+        if (stream && wantsLogprobs) {
+            respondJson(s, 400, OpenAiApi.error(
+                "logprobs en streaming no está soportado: pide stream=false (el texto se trocea por el razonamiento y los logprobs no se corresponden 1:1).",
+                OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
         val sampling = OpenAiApi.parseSampling(req)
         val temperature = sampling.temperature
         val maxTokens = sampling.maxTokens
@@ -611,9 +624,13 @@ class ApiServer(
         }
 
         if (!stream) {
+            // logprobs: solo en el camino simple (sin tools ni response_format), donde hay
+            // correspondencia 1:1 entre el texto devuelto y los tokens generados.
+            val tokenLogprobs = if (wantsLogprobs && schema == null) ArrayList<net.ladenthin.llama.value.TokenLogprob>() else null
             val raw = runCatching {
                 runBlocking { ChatCore.generate(
-                    effectiveMessages, temperature, maxTokens, onDelta = {}, jsonSchema = schema, opts = opts
+                    effectiveMessages, temperature, maxTokens, onDelta = {}, jsonSchema = schema, opts = opts,
+                    onLogprob = tokenLogprobs?.let { list -> { t: net.ladenthin.llama.value.TokenLogprob -> list.add(t) } },
                 ) }
             }.getOrElse { e ->
                 respondJson(s, 500, OpenAiApi.error(e.message ?: e.javaClass.simpleName, OpenAiApi.ErrorType.SERVER))
@@ -677,7 +694,10 @@ class ApiServer(
                 )
                 respondJson(s, 200, OpenAiApi.chatCompletionToolCalls(id, model, created, calls, usage))
             } else {
-                respondJson(s, 200, OpenAiApi.chatCompletion(id, model, created, answer, usage, ChatCore.stopReason))
+                val lps = tokenLogprobs?.takeIf { it.isNotEmpty() }?.let {
+                    OpenAiApi.chatLogprobs(it, includeTop = req.has("top_logprobs") && !req.isNull("top_logprobs") && req.optInt("top_logprobs", 0) > 0)
+                }
+                respondJson(s, 200, OpenAiApi.chatCompletion(id, model, created, answer, usage, ChatCore.stopReason, lps))
             }
             return
         }

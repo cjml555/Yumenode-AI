@@ -6,6 +6,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.23] - 2026-11-28
+
+### Added
+- **`logprobs`** en `/v1/chat/completions` (`logprobs: true` + `top_logprobs: N`) y en
+  `/v1/completions` (`logprobs: N`), con el formato exacto del estándar: `content[]` con
+  `token` / `logprob` / `bytes` / `top_logprobs[]` en chat, y las columnas paralelas
+  (`tokens`, `token_logprobs`, `top_logprobs`, `text_offset`) en el legacy.
+  Verificado: los tokens concatenados reconstruyen el mensaje; `logprob ≤ 0`; las alternativas
+  son del propio modelo (`Hola` −0,40 · `¡` −1,22 · `H` −4,25).
+- `logprobs` + `stream` devuelve **400 con explicación**: el texto se trocea por el razonamiento y
+  los logprobs no se corresponden 1:1 con los deltas; falso silencio sería peor.
+
+### Fixed
+- **Los `withXxx` del binding devuelven una copia**: se descartaba el valor en cinco sitios, así que
+  `stop`, `min_p`, `frequency_penalty`, `presence_penalty` y ahora `n_probs` **nunca llegaban al
+  motor**. El contrato de la API los aceptaba y los ignoraba en silencio. Comprobado tras el
+  arreglo: `stop: ["pera"]` corta la salida en «Manzana, »; y `n_probs` ya aparece en la petición.
+
+### Verified (dispositivo, Edge 50 Fusion · Qwen2.5-0.5B Q4_K_M)
+- Chat con `logprobs: true, top_logprobs: 3` → 10–12 tokens con `logprob` y 3 alternativas;
+  sin `top_logprobs` el array va vacío; `bytes` es el UTF-8 del token.
+- `/v1/completions` con `logprobs: 3` → `tokens` y `token_logprobs` alineados.
+- `stop`, `min_p` y penalizaciones surten efecto (antes se ignoraban).
+- `tools/api-smoke.sh` **14/14** (dos casos nuevos de logprobs); tests **406, 0 fallos**.
+
 ### Added
 - `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
   activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña

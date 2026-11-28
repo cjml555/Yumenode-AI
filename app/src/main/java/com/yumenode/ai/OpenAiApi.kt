@@ -112,12 +112,14 @@ object OpenAiApi {
         usage: JSONObject,
         /** "stop" o "length" (se agoto max_tokens). */
         finishReason: String = "stop",
+        logprobs: JSONObject? = null,
     ): JSONObject = JSONObject()
         .put("id", id).put("object", "chat.completion").put("created", created).put("model", model)
         .put("choices", JSONArray().put(JSONObject()
             .put("index", 0)
             .put("message", JSONObject().put("role", "assistant").put("content", answer))
-            .put("finish_reason", finishReason)))
+            .put("finish_reason", finishReason)
+            .put("logprobs", logprobs ?: JSONObject.NULL)))
         .put("usage", usage)
 
     /**
@@ -276,14 +278,54 @@ object OpenAiApi {
         created: Long,
         text: String,
         usage: JSONObject,
+        logprobs: JSONObject? = null,
     ): JSONObject = JSONObject()
         .put("id", id).put("object", "text_completion").put("created", created).put("model", model)
         .put("choices", JSONArray().put(JSONObject()
             .put("text", text)
             .put("index", 0)
-            .put("logprobs", JSONObject.NULL)
+            .put("logprobs", logprobs ?: JSONObject.NULL)
             .put("finish_reason", "stop")))
         .put("usage", usage)
+
+    // ==================== logprobs ====================
+
+    /** Bytes UTF-8 del token como array de enteros (lo que pide el estándar), o null si no hay. */
+    private fun tokenBytes(token: String): Any = if (token.isEmpty()) JSONObject.NULL else
+        JSONArray().apply { for (b in token.toByteArray(Charsets.UTF_8)) put(b.toInt() and 0xFF) }
+
+    /** Entrada de `logprobs.content[]` del chat: token, logprob, bytes y alternativas. */
+    fun logprobEntry(t: net.ladenthin.llama.value.TokenLogprob, includeTop: Boolean): JSONObject {
+        val top = JSONArray()
+        if (includeTop) t.topLogprobs.forEach { a ->
+            top.put(JSONObject().put("token", a.token).put("logprob", a.logprob.toDouble()).put("bytes", tokenBytes(a.token)))
+        }
+        return JSONObject()
+            .put("token", t.token)
+            .put("logprob", t.logprob.toDouble())
+            .put("bytes", tokenBytes(t.token))
+            .put("top_logprobs", top)
+    }
+
+    /** Objeto `logprobs` de una respuesta de chat. */
+    fun chatLogprobs(tokens: List<net.ladenthin.llama.value.TokenLogprob>, includeTop: Boolean): JSONObject =
+        JSONObject()
+            .put("content", JSONArray().apply { tokens.forEach { put(logprobEntry(it, includeTop)) } })
+            .put("refusal", JSONObject.NULL)
+
+    /** Objeto `logprobs` del endpoint legacy `/v1/completions` (columnas paralelas). */
+    fun textLogprobs(tokens: List<net.ladenthin.llama.value.TokenLogprob>, includeTop: Boolean): JSONObject {
+        val toks = JSONArray(); val lps = JSONArray(); val top = JSONArray(); val offs = JSONArray()
+        var offset = 0
+        tokens.forEach { t ->
+            toks.put(t.token); lps.put(t.logprob.toDouble()); offs.put(offset); offset += t.token.length
+            if (includeTop) top.put(JSONArray().apply {
+                t.topLogprobs.forEach { a -> put(JSONObject().put("token", a.token).put("logprob", a.logprob.toDouble())) }
+            }) else top.put(JSONObject.NULL)
+        }
+        return JSONObject().put("tokens", toks).put("token_logprobs", lps)
+            .put("top_logprobs", top).put("text_offset", offs)
+    }
 
     /** Chunk SSE de `text_completion`. */
     fun textCompletionChunk(id: String, model: String, created: Long, text: String): JSONObject = JSONObject()

@@ -106,6 +106,9 @@ al modelo del teléfono:
   (`EMBEDDINGS=1` añade la prueba de embeddings). Sale con código 0 solo si todo pasa.
 - Muestreo por petición: `top_p`, `top_k`, `min_p`, `seed`, `stop`, `frequency_penalty`,
   `presence_penalty`, `repeat_penalty`, `cache_prompt` (parseados en `SamplingParams`).
+- **Binding inmutable**: `InferenceParameters.withXxx(...)` **devuelve una copia**; hay que asignar
+  el resultado (`p = p.withXxx(v)`). Descartarlo compila y no hace nada — así se perdieron `stop`,
+  `min_p` y las penalizaciones durante varias versiones.
 - **Tool calling** (`tools` / `tool_choice`, formato OpenAI): solo con backend **GGUF**. Se atiende
   primero con la **plantilla de herramientas del modelo** (el AAR carga con `enableJinja`), y si no
   puede se usa el sobre JSON + gramática. `tool_choice: "required"` lo impone el sobre: el servidor

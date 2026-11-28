@@ -13,6 +13,17 @@ import org.json.JSONObject
  */
 object SamplingParams {
 
+    /**
+     * Nº de alternativas por token. Cubre las dos formas del estándar: `logprobs: true` +
+     * `top_logprobs: N` (chat) y `logprobs: N` (completions). Siempre ≥ 1 cuando se piden
+     * logprobs: `n_probs = 0` no devuelve ni el logprob del token elegido.
+     */
+    private fun nProbs(req: JSONObject): Int? = when (val lp = req.opt("logprobs")) {
+        is Boolean -> if (lp) (req.optIntOrNull("top_logprobs") ?: 0).coerceIn(0, 20).coerceAtLeast(1) else null
+        is Number -> lp.toInt().coerceIn(0, 20).takeIf { it > 0 }
+        else -> null
+    }
+
     fun from(req: JSONObject?): ChatCore.GenOptions {
         if (req == null) return ChatCore.GenOptions()
         return ChatCore.GenOptions(
@@ -29,6 +40,7 @@ object SamplingParams {
             repeatPenalty = req.optDoubleOrNull("repeat_penalty")
                 ?.let { it.coerceIn(0.0, 4.0).toFloat() },
             cachePrompt = if (req.has("cache_prompt")) req.optBoolean("cache_prompt") else null,
+            nProbs = nProbs(req),
         )
     }
 

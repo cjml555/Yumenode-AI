@@ -201,6 +201,34 @@ sys.exit(0 if len(d.get('data',[]))==2 and d['data'][0].get('embedding') else 1)
   fi
 fi
 
+# ---------------------------------------------------------------- logprobs
+if curl -sS -m 300 -X POST "$BASE/v1/chat/completions" -H 'Content-Type: application/json' \
+   -d '{"model":"x","max_tokens":6,"logprobs":true,"top_logprobs":3,"messages":[{"role":"user","content":"Di hola"}]}' \
+   -o "$TMP/lp.out" 2>/dev/null; then
+  if python3 -c "
+import json,sys
+try: d=json.load(open('$TMP/lp.out'))
+except Exception: sys.exit(1)
+c=d['choices'][0].get('logprobs') or {}
+e=c.get('content') or []
+sys.exit(0 if e and 'token' in e[0] and 'logprob' in e[0] and len(e[0].get('top_logprobs',[]))==3 else 1)
+"; then
+    ok "chat logprobs (token/logprob/top_logprobs)"
+  else
+    bad "chat logprobs" "falta choices[0].logprobs.content"
+  fi
+fi
+
+# logprobs en streaming se rechaza con un mensaje claro
+code=$(curl -sS -m 60 -o "$TMP/lps.out" -w '%{http_code}' -X POST "$BASE/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"x","max_tokens":4,"stream":true,"logprobs":true,"messages":[{"role":"user","content":"Di hola"}]}' 2>/dev/null)
+if [ "$code" = "400" ] && grep -q "stream=false" "$TMP/lps.out"; then
+  ok "logprobs + stream -> 400 explicativo"
+else
+  bad "logprobs + stream" "esperaba 400 con explicación, vi $code"
+fi
+
 # ---------------------------------------------------------------- resumen
 printf '\n\033[1m%d pass · %d fail\033[0m\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

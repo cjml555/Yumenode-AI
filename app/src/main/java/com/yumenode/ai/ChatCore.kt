@@ -150,6 +150,8 @@ object ChatCore {
         val presencePenalty: Float? = null,
         val repeatPenalty: Float? = null,
         val cachePrompt: Boolean? = null,
+        /** `n_probs` de llama.cpp: nº de alternativas por token (0/null = sin logprobs). */
+        val nProbs: Int? = null,
     )
 
     suspend fun generate(
@@ -160,6 +162,8 @@ object ChatCore {
         /** JSON Schema para decodificación restringida (solo GGUF llama.cpp). */
         jsonSchema: String? = null,
         opts: GenOptions = GenOptions(),
+        /** Se invoca por cada token generado cuando el cliente pidió logprobs. */
+        onLogprob: ((net.ladenthin.llama.value.TokenLogprob) -> Unit)? = null,
     ): String = lock.withLock {
         busy = true
         cancelFlag = false
@@ -169,7 +173,7 @@ object ChatCore {
                 if (eng != null) runLiteRt(eng, messages, temperature, maxTokens, onDelta)
                 else {
                     val lm = llama ?: throw IllegalStateException("未加载对话模型")
-                    runGguf(lm, messages, temperature, maxTokens, onDelta, jsonSchema, opts)
+                    runGguf(lm, messages, temperature, maxTokens, onDelta, jsonSchema, opts, onLogprob)
                 }
             }
         } finally {
@@ -493,6 +497,8 @@ object ChatCore {
         onDelta: (String) -> Unit,
         jsonSchema: String? = null,
         opts: GenOptions = GenOptions(),
+        /** Se invoca por cada token generado cuando el cliente pidió logprobs. */
+        onLogprob: ((net.ladenthin.llama.value.TokenLogprob) -> Unit)? = null,
     ): String {
         // Estado persistido de la conversación: se restaura una vez por carga de modelo, de modo
         // que ni la UI ni la API vuelven a procesar el historial completo tras reiniciar.
@@ -504,7 +510,8 @@ object ChatCore {
                 put(JSONObject().put("role", m.key).put("content", m.value))
             }
         }.toString()
-        val params = InferenceParameters.empty()
+        // Ojo: los withXxx devuelven una COPIA; descartar el valor no aplica nada.
+        var params = InferenceParameters.empty()
             .withMessages(null, msgs)
             // cache_prompt + fixed slot: client resends history prefix each round, llama.cpp reuses it, no repeat prefill
             .withCachePrompt(opts.cachePrompt ?: true)
@@ -516,10 +523,12 @@ object ChatCore {
             .withRepeatPenalty(opts.repeatPenalty ?: 1.1f)
             .withSeed(opts.seed ?: (System.nanoTime() and 0x7FFFFFFF).toInt())
         // Penalizaciones y topes opcionales: solo se fijan si el cliente los pide.
-        opts.minP?.let { params.withMinP(it) }
-        opts.frequencyPenalty?.let { params.withFrequencyPenalty(it) }
-        opts.presencePenalty?.let { params.withPresencePenalty(it) }
-        if (opts.stop.isNotEmpty()) params.withStopStrings(*opts.stop.toTypedArray())
+        opts.minP?.let { params = params.withMinP(it) }
+        opts.frequencyPenalty?.let { params = params.withFrequencyPenalty(it) }
+        opts.presencePenalty?.let { params = params.withPresencePenalty(it) }
+        if (opts.stop.isNotEmpty()) params = params.withStopStrings(*opts.stop.toTypedArray())
+        // n_probs > 0 → llama.cpp devuelve, por token, el logprob elegido y sus alternativas.
+        opts.nProbs?.takeIf { it > 0 }?.let { params = params.withNProbs(it) }
 
         // Decodificación restringida REAL. El campo que el binding entiende es
         // `json_schema` (lo convierte el propio motor a GBNF): el constructor de
@@ -561,22 +570,28 @@ object ChatCore {
                 // Degradar a texto libre sólo si el camino OAI falla de verdad; se deja rastro.
                 constraintError = e.message ?: e.javaClass.simpleName
                 Log.w("YumenodeGrammar", "camino restringido falló, se sigue sin restricción", e)
-                runUnconstrained(lm, params, splitter)
+                runUnconstrained(lm, params, splitter, onLogprob)
             }
         } else {
-            runUnconstrained(lm, params, splitter)
+            runUnconstrained(lm, params, splitter, onLogprob)
         }
         splitter.finish()
         return sb.toString()
     }
 
     /** Generación normal: texto crudo del endpoint de completion. */
-    private fun runUnconstrained(lm: LlamaModel, params: InferenceParameters, splitter: ReasoningSplitter) {
+    private fun runUnconstrained(
+        lm: LlamaModel,
+        params: InferenceParameters,
+        splitter: ReasoningSplitter,
+        onLogprob: ((net.ladenthin.llama.value.TokenLogprob) -> Unit)? = null,
+    ) {
         val it = lm.generateChat(params).iterator()
         try {
             while (it.hasNext()) {
                 if (cancelFlag) break
                 val piece = it.next()
+                if (onLogprob != null) piece.logprobs.forEach(onLogprob)
                 if (piece.text.isNotEmpty()) splitter.feed(piece.text)
                 // llama.cpp dice por que termino: se traduce al contrato OpenAI
                 // ("length" cuando se agoto max_tokens, "stop" en el resto).
