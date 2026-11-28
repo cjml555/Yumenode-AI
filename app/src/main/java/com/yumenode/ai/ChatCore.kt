@@ -305,6 +305,44 @@ object ChatCore {
     fun supportsJsonSchema(): Boolean = llama != null
 
     /**
+     * Infill (FIM): completa el hueco entre [prefix] y [suffix].
+     *
+     * Necesita un modelo con tokens de fill-in-the-middle (Qwen2.5-Coder, DeepSeek-Coder, CodeLlama,
+     * StarCoder…). Con un modelo de chat normal el motor lo rechaza y se propaga el motivo: es más
+     * útil decir «este modelo no sirve para FIM» que devolver texto inventado.
+     */
+    suspend fun infill(
+        prefix: String,
+        suffix: String,
+        maxTokens: Int? = null,
+        temperature: Float? = null,
+        opts: GenOptions = GenOptions(),
+    ): String = lock.withLock {
+        val lm = llama ?: throw IllegalStateException("No hay modelo GGUF cargado")
+        busy = true
+        cancelFlag = false
+        try {
+            withContext(Dispatchers.IO) {
+                val preset = ModelPresets.presetFor(modelName)
+                val req = JSONObject()
+                    .put("input_prefix", prefix)
+                    .put("input_suffix", suffix)
+                    .put("n_predict", maxTokens ?: 128)
+                    .put("temperature", temperature ?: preset.temperature)
+                    .put("top_k", opts.topK ?: preset.topK)
+                    .put("top_p", opts.topP ?: preset.topP)
+                if (opts.stop.isNotEmpty()) {
+                    req.put("stop", JSONArray().apply { opts.stop.forEach { put(it) } })
+                }
+                val raw = lm.handleInfill(req.toString())
+                JSONObject(raw).optString("content")
+            }
+        } finally {
+            busy = false
+        }
+    }
+
+    /**
      * Embeddings de una lista de textos (solo GGUF: el bind de llama.cpp expone
      * `LlamaModel.embed(Collection<String>)`).
      *

@@ -139,6 +139,11 @@ class ApiServer(
 
         when {
             method == "GET" && (path == "/health" || path == "/") -> respondJson(s, 200, healthJson())
+            // ---- Infill (FIM): completa el hueco entre dos fragmentos ----
+            method == "POST" && path == "/infill" -> {
+                if (role != Role.CHAT) { wrongRole(s, "/infill", "chat"); return }
+                infill(s, body)
+            }
             // Métricas del motor (mismas que `llama-server /metrics`): timings, slots, caché.
             method == "GET" && path == "/metrics" -> {
                 val m = if (role == Role.CHAT) ChatCore.metricsJson() else null
@@ -196,6 +201,62 @@ class ApiServer(
     }
 
     /** This instance's status. Both roles each report readiness of their own type of model. */
+    /**
+     * `/infill`: completa entre `input_prefix` e `input_suffix` (se aceptan `prefix`/`suffix` como
+     * alias). Es el endpoint de llama.cpp, con la misma forma de respuesta (`content`).
+     */
+    private fun infill(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+        if (req == null) {
+            respondJson(s, 400, OpenAiApi.error("Invalid JSON body", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        val prefix = req.optString("input_prefix").ifEmpty { req.optString("prefix") }
+        val suffix = req.optString("input_suffix").ifEmpty { req.optString("suffix") }
+        if (prefix.isEmpty() && suffix.isEmpty()) {
+            respondJson(s, 400, OpenAiApi.error(
+                "faltan input_prefix / input_suffix (o prefix / suffix): sin ellos no hay hueco que rellenar",
+                OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        if (!ChatCore.isReady()) {
+            respondJson(s, 409, OpenAiApi.error(
+                "no hay modelo cargado", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        val maxTokens = when {
+            req.has("n_predict") -> req.optInt("n_predict")
+            req.has("max_tokens") -> req.optInt("max_tokens")
+            else -> null
+        }
+        val temperature = if (req.has("temperature")) req.optDouble("temperature").toFloat() else null
+        served++
+        lastRequest = "#$served · infill · ${prefix.takeLast(30)}"
+        val texto = runCatching {
+            runBlocking {
+                ChatCore.infill(prefix, suffix, maxTokens, temperature, SamplingParams.from(req))
+            }
+        }.getOrElse { e ->
+            val msg = e.message ?: e.javaClass.simpleName
+            // El caso típico: el modelo cargado no es coder y no tiene tokens FIM.
+            val sinFim = msg.contains("infill", true) || msg.contains("FIM", true) ||
+                msg.contains("fill-in", true)
+            respondJson(
+                s, if (sinFim) 400 else 500,
+                OpenAiApi.error(
+                    if (sinFim) "$msg — este modelo no trae tokens FIM; carga uno coder (Qwen2.5-Coder, DeepSeek-Coder, CodeLlama…)"
+                    else msg,
+                    if (sinFim) OpenAiApi.ErrorType.INVALID_REQUEST else OpenAiApi.ErrorType.SERVER,
+                ),
+            )
+            return
+        }
+        respondJson(s, 200, JSONObject()
+            .put("object", "infill")
+            .put("model", ChatCore.modelName ?: "")
+            .put("content", texto))
+    }
+
     private fun healthJson(): JSONObject {
         val o = JSONObject()
             .put("status", "ok")

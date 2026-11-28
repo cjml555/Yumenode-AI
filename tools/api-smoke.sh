@@ -266,6 +266,32 @@ else
   bad "n>1 + stream" "esperaba 400 explicativo, vi $code"
 fi
 
+# /infill (FIM): completa entre prefijo y sufijo, o explica por qué no puede
+code=$(curl -sS -m 300 -o "$TMP/fim.out" -w '%{http_code}' -X POST "$BASE/infill" \
+  -H 'Content-Type: application/json' \
+  -d '{"input_prefix":"def suma(a, b):\n    return ","input_suffix":"\n\nprint(suma(1,2))","n_predict":16}' 2>/dev/null)
+if [ "$code" = "200" ] && python3 -c "
+import json,sys
+try: d=json.load(open('$TMP/fim.out'))
+except Exception: sys.exit(1)
+sys.exit(0 if isinstance(d.get('content'), str) else 1)
+"; then
+  ok "/infill (FIM) devuelve content"
+elif [ "$code" = "400" ] && grep -qi "FIM" "$TMP/fim.out"; then
+  ok "/infill responde 400 explicando que el modelo no trae tokens FIM"
+else
+  bad "/infill" "esperaba 200 con content o 400 mencionando FIM, vi $code"
+fi
+
+# validación: sin prefijo/sufijo es un 400 claro
+code=$(curl -sS -m 60 -o "$TMP/fim2.out" -w '%{http_code}' -X POST "$BASE/infill" \
+  -H 'Content-Type: application/json' -d '{"n_predict":4}' 2>/dev/null)
+if [ "$code" = "400" ] && grep -q "input_prefix" "$TMP/fim2.out"; then
+  ok "/infill sin prefijo/sufijo -> 400"
+else
+  bad "/infill sin campos" "esperaba 400, vi $code"
+fi
+
 # ---------------------------------------------------------------- resumen
 printf '\n\033[1m%d pass · %d fail\033[0m\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

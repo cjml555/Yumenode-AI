@@ -189,6 +189,21 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
 - `n=3` → tres `choices` con índices 0, 1, 2 y textos distintos; `n=2` con `stream` → 400 con motivo.
 - `tools/api-smoke.sh` **16/16** (dos casos nuevos); tests **417, 0 fallos**.
 
+### Added (`/infill` — FIM)
+- **Endpoint `/infill`**: completa el hueco entre `input_prefix` e `input_suffix` (alias `prefix` /
+  `suffix`), con `n_predict`/`max_tokens`, `temperature` y `stop`. Respuesta con la forma de
+  llama.cpp: `{"object":"infill","content":…}`.
+- Si el modelo cargado **no trae tokens FIM**, se responde 400 con el motivo del motor y una pista de
+  qué modelos sí sirven (Qwen2.5-Coder, DeepSeek-Coder, CodeLlama, StarCoder) — nunca texto
+  inventado. Sin prefijo ni sufijo, 400 explicando qué falta.
+- Acepta el muestreo de la petición y, si no hay, el preset de la familia — igual que el chat.
+
+### Verified
+- `/infill` con el Qwen2.5 cargado devuelve `content` (el motor acepta el prompt FIM; la calidad es
+  la que da un 0.5B, no la de un coder).
+- Sin campos → 400 nombrando `input_prefix`.
+- `tools/api-smoke.sh` **18/18** (dos casos nuevos); tests **417, 0 fallos**; i18n 726/726/726.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added
