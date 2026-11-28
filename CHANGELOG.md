@@ -168,6 +168,17 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   top_k=5 dry=0.0`).
 - `tools/api-smoke.sh` **14/14**; tests **417, 0 fallos** (7 nuevos de presets).
 
+### Added (`logprobs` en streaming)
+- **`logprobs` con `stream: true`** ya no se rechaza: cada chunk lleva el texto de la respuesta y las
+  probabilidades del token que lo produjo, así que los deltas y los logprobs cuadran 1:1. El
+  razonamiento queda fuera: lo que se emite es respuesta, no pensamiento.
+- Si el modelo no tiene bloque de razonamiento, es el flujo normal token a token.
+
+### Verified
+- Streaming con `logprobs: true` y `top_logprobs: 2` (Qwen2.5): 8 chunks con `token`/`logprob`/2
+  alternativas, y **la concatenación de tokens iguala el texto emitido** carácter a carácter.
+- `tools/api-smoke.sh` **14/14** con el caso nuevo; tests **417, 0 fallos**.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added

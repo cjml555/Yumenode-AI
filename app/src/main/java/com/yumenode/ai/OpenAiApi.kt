@@ -134,6 +134,8 @@ object OpenAiApi {
         created: Long,
         content: String,
         role: String? = null,
+        /** `logprobs` del chunk: en streaming van por token, no al final. */
+        logprobs: JSONObject? = null,
     ): JSONObject {
         val delta = JSONObject()
         if (role != null) delta.put("role", role)
@@ -142,6 +144,7 @@ object OpenAiApi {
             .put("id", id).put("object", "chat.completion.chunk").put("created", created).put("model", model)
             .put("choices", JSONArray().put(JSONObject()
                 .put("index", 0).put("delta", delta)
+                .put("logprobs", logprobs ?: JSONObject.NULL)
                 .put("finish_reason", JSONObject.NULL)))
     }
 
@@ -289,6 +292,9 @@ object OpenAiApi {
         .put("usage", usage)
 
     // ==================== logprobs ====================
+
+    /** Bytes UTF-8 del token como array de enteros (para construir chunks de streaming). */
+    fun tokenBytesPublic(token: String): Any = tokenBytes(token)
 
     /** Bytes UTF-8 del token como array de enteros (lo que pide el estándar), o null si no hay. */
     private fun tokenBytes(token: String): Any = if (token.isEmpty()) JSONObject.NULL else

@@ -219,14 +219,25 @@ sys.exit(0 if e and 'token' in e[0] and 'logprob' in e[0] and len(e[0].get('top_
   fi
 fi
 
-# logprobs en streaming se rechaza con un mensaje claro
-code=$(curl -sS -m 60 -o "$TMP/lps.out" -w '%{http_code}' -X POST "$BASE/v1/chat/completions" \
-  -H 'Content-Type: application/json' \
-  -d '{"model":"x","max_tokens":4,"stream":true,"logprobs":true,"messages":[{"role":"user","content":"Di hola"}]}' 2>/dev/null)
-if [ "$code" = "400" ] && grep -q "stream=false" "$TMP/lps.out"; then
-  ok "logprobs + stream -> 400 explicativo"
+# logprobs en streaming: cada chunk trae el texto y sus probabilidades
+curl -sS -N -m 300 -X POST "$BASE/v1/chat/completions" -H 'Content-Type: application/json' \
+  -d '{"model":"x","max_tokens":6,"stream":true,"logprobs":true,"messages":[{"role":"user","content":"Di hola"}]}' \
+  -o "$TMP/lps.out" 2>/dev/null
+if python3 -c "
+import json,sys
+lineas=[l[6:] for l in open('$TMP/lps.out') if l.startswith('data: ') and 'DONE' not in l]
+tokens=[]
+for l in lineas:
+    try: d=json.loads(l)
+    except Exception: continue
+    lp=(d.get('choices') or [{}])[0].get('logprobs') or {}
+    for e in lp.get('content') or []:
+        if 'token' in e and 'logprob' in e: tokens.append(e['token'])
+sys.exit(0 if tokens else 1)
+"; then
+  ok "logprobs en streaming (chunks por token)"
 else
-  bad "logprobs + stream" "esperaba 400 con explicación, vi $code"
+  bad "logprobs en streaming" "ningún chunk traía choices[0].logprobs.content"
 fi
 
 # ---------------------------------------------------------------- resumen

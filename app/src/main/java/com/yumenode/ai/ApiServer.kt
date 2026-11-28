@@ -548,12 +548,8 @@ class ApiServer(
 
         val stream = req.optBoolean("stream", false)
         val wantsLogprobs = (req.opt("logprobs") as? Boolean) == true
-        if (stream && wantsLogprobs) {
-            respondJson(s, 400, OpenAiApi.error(
-                "logprobs en streaming no está soportado: pide stream=false (el texto se trocea por el razonamiento y los logprobs no se corresponden 1:1).",
-                OpenAiApi.ErrorType.INVALID_REQUEST))
-            return
-        }
+        // En streaming los logprobs viajan por token; solo interesan las alternativas si se pidieron.
+        val includeTop = req.has("top_logprobs") && !req.isNull("top_logprobs") && req.optInt("top_logprobs", 0) > 0
         val sampling = OpenAiApi.parseSampling(req)
         val temperature = sampling.temperature
         val maxTokens = sampling.maxTokens
@@ -749,10 +745,32 @@ class ApiServer(
                     event(OpenAiApi.chatChunkFinish(id, model, created))
                 }
             } else {
+                // Con logprobs cada chunk lleva el texto de la respuesta y las probabilidades del
+                // token que lo produjo (el razonamiento queda fuera, así que cuadran 1:1).
                 runBlocking {
                     ChatCore.generate(
                         effectiveMessages, temperature, maxTokens,
-                        onDelta = { piece -> deltaEvent(piece) }, opts = opts,
+                        onDelta = { piece ->
+                            if (wantsLogprobs) streamed.append(piece) else deltaEvent(piece)
+                        },
+                        opts = opts,
+                        onAnswerToken = if (!wantsLogprobs) null else { text, lps ->
+                            val elegido = lps.firstOrNull()
+                            val top = JSONArray()
+                            if (includeTop) lps.firstOrNull()?.topLogprobs?.forEach { a ->
+                                top.put(JSONObject().put("token", a.token)
+                                    .put("logprob", a.logprob.toDouble())
+                                    .put("bytes", OpenAiApi.tokenBytesPublic(a.token)))
+                            }
+                            val entry = JSONObject()
+                                .put("token", elegido?.token ?: text)
+                                .put("logprob", (elegido?.logprob ?: Float.NaN).toDouble())
+                                .put("bytes", OpenAiApi.tokenBytesPublic(elegido?.token ?: text))
+                                .put("top_logprobs", top)
+                            val obj = JSONObject().put("content", JSONArray().put(entry))
+                                .put("refusal", JSONObject.NULL)
+                            event(OpenAiApi.chatChunk(id, model, created, text, logprobs = obj))
+                        },
                     )
                 }
                 event(OpenAiApi.chatChunkFinish(id, model, created, ChatCore.stopReason))

@@ -174,6 +174,12 @@ object ChatCore {
         opts: GenOptions = GenOptions(),
         /** Se invoca por cada token generado cuando el cliente pidió logprobs. */
         onLogprob: ((net.ladenthin.llama.value.TokenLogprob) -> Unit)? = null,
+        /**
+         * Texto de **respuesta** ya separado del razonamiento, con los logprobs del token que lo
+         * produjo. Es lo que necesita un streaming con `logprobs`: las probabilidades tienen que
+         * corresponderse con los deltas que recibe el cliente, no con los tokens del pensamiento.
+         */
+        onAnswerToken: ((String, List<net.ladenthin.llama.value.TokenLogprob>) -> Unit)? = null,
     ): String = lock.withLock {
         busy = true
         cancelFlag = false
@@ -183,7 +189,7 @@ object ChatCore {
                 if (eng != null) runLiteRt(eng, messages, temperature, maxTokens, onDelta)
                 else {
                     val lm = llama ?: throw IllegalStateException("未加载对话模型")
-                    runGguf(lm, messages, temperature, maxTokens, onDelta, jsonSchema, opts, onLogprob)
+                    runGguf(lm, messages, temperature, maxTokens, onDelta, jsonSchema, opts, onLogprob, onAnswerToken)
                 }
             }
         } finally {
@@ -523,6 +529,7 @@ object ChatCore {
         opts: GenOptions = GenOptions(),
         /** Se invoca por cada token generado cuando el cliente pidió logprobs. */
         onLogprob: ((net.ladenthin.llama.value.TokenLogprob) -> Unit)? = null,
+        onAnswerToken: ((String, List<net.ladenthin.llama.value.TokenLogprob>) -> Unit)? = null,
     ): String {
         // Estado persistido de la conversación: se restaura una vez por carga de modelo, de modo
         // que ni la UI ni la API vuelven a procesar el historial completo tras reiniciar.
@@ -590,9 +597,18 @@ object ChatCore {
 
         val sb = StringBuilder()
         // gguf thinking content is mixed into the main stream; use the same state machine as the UI to split, only pass main text to client
+        // Lo que el splitter emite como respuesta en cada feed: sirve para emparejar el texto con
+        // los logprobs del token que lo produjo.
+        val emitidoAhora = StringBuilder()
         val splitter = ReasoningSplitter(
             onThought = {},
-            onAnswer = { d -> if (d.isNotEmpty()) { sb.append(d); onDelta(d) } },
+            onAnswer = { d ->
+                if (d.isNotEmpty()) {
+                    sb.append(d)
+                    emitidoAhora.append(d)
+                    onDelta(d)
+                }
+            },
         )
         // Priority GPU: boost thread priority on inference (only when premium+enabled)
         if (gpuPriority) {
@@ -613,10 +629,10 @@ object ChatCore {
                 // Degradar a texto libre sólo si el camino OAI falla de verdad; se deja rastro.
                 constraintError = e.message ?: e.javaClass.simpleName
                 Log.w("YumenodeGrammar", "camino restringido falló, se sigue sin restricción", e)
-                runUnconstrained(lm, params, splitter, onLogprob)
+                runUnconstrained(lm, params, splitter, onLogprob, emitidoAhora, onAnswerToken)
             }
         } else {
-            runUnconstrained(lm, params, splitter, onLogprob)
+            runUnconstrained(lm, params, splitter, onLogprob, emitidoAhora, onAnswerToken)
         }
         splitter.finish()
         return sb.toString()
@@ -628,6 +644,8 @@ object ChatCore {
         params: InferenceParameters,
         splitter: ReasoningSplitter,
         onLogprob: ((net.ladenthin.llama.value.TokenLogprob) -> Unit)? = null,
+        emitidoAhora: StringBuilder? = null,
+        onAnswerToken: ((String, List<net.ladenthin.llama.value.TokenLogprob>) -> Unit)? = null,
     ) {
         val it = lm.generateChat(params).iterator()
         try {
@@ -635,7 +653,14 @@ object ChatCore {
                 if (cancelFlag) break
                 val piece = it.next()
                 if (onLogprob != null) piece.logprobs.forEach(onLogprob)
-                if (piece.text.isNotEmpty()) splitter.feed(piece.text)
+                if (piece.text.isNotEmpty()) {
+                    emitidoAhora?.setLength(0)
+                    splitter.feed(piece.text)
+                    // Texto de respuesta de ESTE token, con sus probabilidades: el razonamiento se
+                    // queda fuera, así que los deltas del cliente y los logprobs se corresponden.
+                    val salida = emitidoAhora?.toString().orEmpty()
+                    if (onAnswerToken != null && salida.isNotEmpty()) onAnswerToken(salida, piece.logprobs)
+                }
                 // llama.cpp dice por que termino: se traduce al contrato OpenAI
                 // ("length" cuando se agoto max_tokens, "stop" en el resto).
                 if (piece.stop) {
