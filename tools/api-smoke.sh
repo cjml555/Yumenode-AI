@@ -341,6 +341,82 @@ else
   bad "/v1/rerank" "esperaba 200 con results o 400 explicando rerank, vi $code"
 fi
 
+# ---------------------------------------------------------------- Ollama (/api/*)
+head1 "Ollama"
+
+code=$(curl -sS -m 10 -o "$TMP/ov.json" -w '%{http_code}' "$BASE/api/version" 2>/dev/null)
+if [ "$code" = "200" ] && py "import json;exit(0 if json.load(open('$TMP/ov.json')).get('version') else 1)"; then
+  ok "/api/version"
+else
+  bad "/api/version" "http=$code (Ollama se anuncia como servidor; debe responder semver)"
+fi
+
+code=$(curl -sS -m 15 -o "$TMP/ot.json" -w '%{http_code}' "$BASE/api/tags" 2>/dev/null)
+if [ "$code" = "200" ] && py "import json;d=json.load(open('$TMP/ot.json'));m=d.get('models') or [];exit(0 if m and all('name' in x and 'details' in x for x in m) else 1)"; then
+  ok "/api/tags lista los modelos del disco"
+else
+  bad "/api/tags" "http=$code"
+fi
+
+# chat sin stream
+code=$(curl -sS -m 300 -o "$TMP/oc.json" -w '%{http_code}' -X POST "$BASE/api/chat" -H 'Content-Type: application/json' \
+  -d '{"model":"x","messages":[{"role":"user","content":"Di solo: hola"}],"stream":false,"options":{"num_predict":20}}' 2>/dev/null)
+if [ "$code" = "200" ] && py "import json;d=json.load(open('$TMP/oc.json'));exit(0 if d.get('done') is True and (d.get('message') or {}).get('content') else 1)"; then
+  ok "/api/chat stream=false"
+else
+  bad "/api/chat stream=false" "http=$code"
+fi
+
+# chat con stream: NDJSON, la ultima linea con done=true
+code=$(curl -sS -m 300 -o "$TMP/ocs.ndjson" -w '%{http_code}' -X POST "$BASE/api/chat" -H 'Content-Type: application/json' \
+  -d '{"model":"x","messages":[{"role":"user","content":"Cuenta hasta 3."}],"stream":true,"options":{"num_predict":24}}' 2>/dev/null)
+if [ "$code" = "200" ] && py "
+import json
+lineas=[l for l in open('$TMP/ocs.ndjson').read().splitlines() if l.strip()]
+o=[json.loads(l) for l in lineas]
+exit(0 if len(o)>1 and o[-1].get('done') is True and all('message' in x for x in o) else 1)
+"; then
+  ok "/api/chat stream=true (NDJSON)"
+else
+  bad "/api/chat stream=true" "http=$code"
+fi
+
+# tools en formato Ollama: argumentos como objeto
+code=$(curl -sS -m 300 -o "$TMP/otc.json" -w '%{http_code}' -X POST "$BASE/api/chat" -H 'Content-Type: application/json' -d '{
+  "model":"x","stream":false,
+  "messages":[{"role":"user","content":"Que tiempo hace en Toluca? Usa la herramienta."}],
+  "options":{"num_predict":80},
+  "tools":[{"type":"function","function":{"name":"get_weather","description":"Clima",
+            "parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}]}' 2>/dev/null)
+if [ "$code" = "200" ] && py "
+import json
+d=json.load(open('$TMP/otc.json'))
+tc=(d.get('message') or {}).get('tool_calls') or []
+exit(0 if tc and tc[0]['function']['name']=='get_weather' and isinstance(tc[0]['function']['arguments'],dict) else 1)
+"; then
+  ok "/api/chat con tools (argumentos como objeto)"
+else
+  bad "/api/chat con tools" "http=$code"
+fi
+
+# generate sin stream
+code=$(curl -sS -m 300 -o "$TMP/og.json" -w '%{http_code}' -X POST "$BASE/api/generate" -H 'Content-Type: application/json' \
+  -d '{"model":"x","prompt":"Escribe ok.","stream":false,"options":{"num_predict":12}}' 2>/dev/null)
+if [ "$code" = "200" ] && py "import json;d=json.load(open('$TMP/og.json'));exit(0 if d.get('done') is True and d.get('response') else 1)"; then
+  ok "/api/generate"
+else
+  bad "/api/generate" "http=$code"
+fi
+
+# el registro de modelos de Ollama no existe aqui: debe decirlo, no fingir
+code=$(curl -sS -m 15 -o "$TMP/op.json" -w '%{http_code}' -X POST "$BASE/api/pull" -H 'Content-Type: application/json' \
+  -d '{"model":"llama3"}' 2>/dev/null)
+if [ "$code" = "501" ] && grep -q '"error"' "$TMP/op.json"; then
+  ok "/api/pull avisa de que no hay registro"
+else
+  bad "/api/pull" "esperaba 501 con error, vi $code"
+fi
+
 # ---------------------------------------------------------------- resumen
 printf '\n\033[1m%d pass · %d fail\033[0m\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

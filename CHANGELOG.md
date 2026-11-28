@@ -246,6 +246,16 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (compatible con Ollama)
+- **Protocolo de Ollama** bajo `/api/*`, para que Open WebUI y los SDK de Ollama usen el teléfono sin
+  adaptador: `/api/version`, `/api/tags` (los GGUF del disco con familia, parámetros y cuantización),
+  `/api/ps`, `/api/show`, `/api/chat` (NDJSON en streaming y de una vez, con `options` y con `tools`),
+  `/api/generate` y `/api/embed` + `/api/embeddings`.
+- Las **herramientas** de `/api/chat` devuelven los argumentos como **objeto**, que es lo que espera
+  Ollama, y se reutiliza el rescate de llamadas escritas como texto.
+- `/api/pull|push|create|copy|delete` responden **501 explicando** que aquí no hay registro de modelos,
+  en vez de fingir un repositorio.
+
 ### Fixed
 - **Tool calling con modelos que no saben hacerlo**: un coder (Qwen2.5-Coder) contestaba la llamada
   como texto (`{"name": "get_weather", "arguments": {…}}`) y el cliente recibía JSON crudo. Ahora se

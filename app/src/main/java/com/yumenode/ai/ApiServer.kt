@@ -8,6 +8,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.InputStream
+import java.io.File
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -44,6 +45,8 @@ class ApiServer(
     val apiKey: String?,
     /** Which type of interface this instance serves */
     private val role: Role,
+    /** Carpeta de modelos (`files/models`): `/api/tags` de Ollama lista lo que hay en disco. */
+    private val modelsDir: java.io.File? = null,
     private val log: (String) -> Unit,
 ) {
 
@@ -169,6 +172,24 @@ class ApiServer(
 
             method == "GET" && path == "/v1/models" -> respondJson(s, 200, modelsJson())
 
+            // ---- Ollama (/api/*): para Open WebUI y todo lo que habla su protocolo ----
+            method == "GET" && path == "/api/version" -> respondJson(
+                s, 200, JSONObject().put("version", OLLAMA_COMPAT_VERSION))
+            method == "GET" && path == "/api/tags" -> respondJson(s, 200, ollamaTags())
+            method == "GET" && path == "/api/ps" -> respondJson(s, 200, ollamaPs())
+            method == "POST" && path == "/api/show" -> ollamaShow(s, body)
+            method == "POST" && path == "/api/chat" ->
+                if (role == Role.CHAT) ollamaChat(s, body) else wrongRole(s, "/api/chat", "chat")
+            method == "POST" && path == "/api/generate" ->
+                if (role == Role.CHAT) ollamaGenerate(s, body) else wrongRole(s, "/api/generate", "chat")
+            method == "POST" && (path == "/api/embed" || path == "/api/embeddings") ->
+                if (role == Role.CHAT) ollamaEmbed(s, body) else wrongRole(s, path, "chat")
+            // Gestión de un registro de modelos: aquí no existe (no hay repositorio remoto de Ollama).
+            method == "POST" && path in setOf(
+                "/api/pull", "/api/push", "/api/create", "/api/copy", "/api/delete") -> ollamaError(
+                s, 501,
+                "esta app no gestiona un registro de Ollama: importa o descarga el GGUF desde Modelos",
+            )
             method == "POST" && path == "/v1/chat/completions" ->
                 if (role == Role.CHAT) chatCompletions(s, body) else wrongRole(s, "/v1/chat/completions", "chat")
 
@@ -1123,6 +1144,366 @@ class ApiServer(
         out.write(sb.toString().toByteArray())
         if (body.isNotEmpty()) out.write(body)
         out.flush()
+    }
+
+
+    // ==================== Ollama (/api/*) ====================
+    //
+    // Protocolo de Ollama para que Open WebUI y los SDK de Ollama usen el teléfono sin adaptador:
+    // NDJSON (una línea JSON por evento) en vez de SSE, y `options` en vez de parámetros sueltos.
+
+    /** Versión que decimos ser: los clientes exigen semver y comparan capacidades. */
+    private val OLLAMA_COMPAT_VERSION = "0.12.0"
+
+    private fun ollamaError(s: Socket, code: Int, msg: String) =
+        respondJson(s, code, JSONObject().put("error", msg))
+
+    /** Detalles que Ollama espera en `tags`/`show`. */
+    private fun ollamaDetails(nombre: String): JSONObject {
+        val familia = ModelPresets.presetFor(nombre).family
+        val params = Regex("(?i)(\\d+(?:\\.\\d+)?)b(?![a-z])").find(nombre)
+            ?.groupValues?.get(1)?.let { it + "B" } ?: ""
+        val quant = Regex("(?i)[-_.](q\\d[_a-z0-9]*)\\.gguf").find(nombre)
+            ?.groupValues?.get(1)?.uppercase() ?: ""
+        return JSONObject()
+            .put("parent_model", "")
+            .put("format", "gguf")
+            .put("family", familia)
+            .put("families", JSONArray().put(familia))
+            .put("parameter_size", params)
+            .put("quantization_level", quant)
+    }
+
+    /**
+     * Identificador estable del modelo para los clientes. **No** es el hash del fichero (serían
+     * gigabytes al abrir la lista): es un resumen de nombre y tamaño, suficiente como clave.
+     */
+    private fun ollamaDigest(f: File): String {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+            .digest((f.name + ":" + f.length()).toByteArray(Charsets.UTF_8))
+        return "sha256:" + md.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun ollamaModelJson(f: File): JSONObject = JSONObject()
+        .put("name", f.name)
+        .put("model", f.name)
+        .put("modified_at", java.time.Instant.ofEpochMilli(f.lastModified()).toString())
+        .put("size", f.length())
+        .put("digest", ollamaDigest(f))
+        .put("details", ollamaDetails(f.name))
+
+    /** `/api/tags`: los GGUF del disco — Ollama lista lo descargado, no lo cargado. */
+    private fun ollamaTags(): JSONObject {
+        val lista = JSONArray()
+        val vistos = HashSet<String>()
+        val dirs = listOfNotNull(modelsDir, modelsDir?.let { File(it, "gguf") })
+        for (dir in dirs) {
+            val ficheros = dir.listFiles { f -> f.isFile && f.name.endsWith(".gguf", true) } ?: continue
+            for (f in ficheros.sortedByDescending { it.lastModified() }) {
+                if (vistos.add(f.name)) lista.put(ollamaModelJson(f))
+            }
+        }
+        return JSONObject().put("models", lista)
+    }
+
+    /** `/api/ps`: lo que está cargado ahora mismo. */
+    private fun ollamaPs(): JSONObject {
+        val lista = JSONArray()
+        val nombre = if (role == Role.CHAT) ChatCore.modelName else DrawCore.modelName
+        nombre?.let {
+            val f = modelsDir?.let { d -> File(d, it).takeIf { x -> x.exists() } ?: File(File(d, "gguf"), it) }
+            lista.put(JSONObject()
+                .put("name", it)
+                .put("model", it)
+                .put("size", f?.length() ?: 0)
+                .put("digest", f?.let { x -> ollamaDigest(x) } ?: "")
+                .put("details", ollamaDetails(it))
+                .put("expires_at", java.time.Instant.now().plusSeconds(86_400).toString())
+                .put("size_vram", 0))
+        }
+        return JSONObject().put("models", lista)
+    }
+
+    /** `/api/show`: lo que consultan los clientes antes de mandar una petición. */
+    private fun ollamaShow(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+        val nombre = req?.optString("model").orEmpty().ifEmpty { req?.optString("name").orEmpty() }
+        if (nombre.isEmpty()) return ollamaError(s, 400, "falta model")
+        val cargado = (if (role == Role.CHAT) ChatCore.modelName else DrawCore.modelName) == nombre
+        val caps = JSONArray().put("completion")
+        if (!cargado) {
+            return ollamaError(s, 404, "$nombre no está cargado: Ollama mostraría la ficha del registro, y aquí no hay registro")
+        }
+        respondJson(s, 200, JSONObject()
+            .put("model", nombre)
+            .put("modified_at", java.time.Instant.now().toString())
+            .put("details", ollamaDetails(nombre))
+            .put("model_info", JSONObject().put("general.architecture", ModelPresets.presetFor(nombre).family))
+            .put("capabilities", caps)
+            .put("license", "")
+            .put("system", "")
+            .put("template", ""))
+    }
+
+    /** Cuerpo final (o único) de `/api/chat` y `/api/generate`. */
+    private fun ollamaFinal(model: String, ns: Long, u: ChatCore.Usage?): JSONObject = JSONObject()
+        .put("model", model)
+        .put("created_at", java.time.Instant.now().toString())
+        .put("done", true)
+        .put("done_reason", "stop")
+        .put("total_duration", ns)
+        .put("load_duration", 0L)
+        .put("prompt_eval_count", u?.prompt ?: 0)
+        .put("prompt_eval_duration", 0L)
+        .put("eval_count", u?.completion ?: 0)
+        .put("eval_duration", ns)
+
+    /** Opciones de Ollama (`options`) → las nuestras. */
+    private fun ollamaGenOptions(opt: JSONObject?): ChatCore.GenOptions {
+        if (opt == null) return ChatCore.GenOptions()
+        fun num(k: String): Number? = opt.opt(k) as? Number
+        return ChatCore.GenOptions(
+            topP = num("top_p")?.toFloat(),
+            topK = num("top_k")?.toInt()?.takeIf { it > 0 },
+            minP = num("min_p")?.toFloat(),
+            seed = num("seed")?.toInt(),
+            stop = opt.optJSONArray("stop")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                ?: emptyList(),
+            repeatPenalty = num("repeat_penalty")?.toFloat(),
+        )
+    }
+
+    /** NDJSON: cabecera + una línea por evento, con el mismo `0\r\n\r\n` final que el SSE. */
+    private fun ndjsonSink(s: Socket): Pair<OutputStream, (JSONObject) -> Unit> {
+        val out = s.getOutputStream()
+        writeHead(out, 200, "application/x-ndjson")
+        return out to { o: JSONObject ->
+            writeChunk(out, o.toString() + "\n")
+        }
+    }
+
+    private fun ollamaChat(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+            ?: return ollamaError(s, 400, "cuerpo JSON inválido")
+        val arr = req.optJSONArray("messages") ?: return ollamaError(s, 400, "faltan messages")
+        if (!ChatCore.isReady()) return ollamaError(s, 409, "no hay modelo cargado")
+        val msgs = ArrayList<ChatCore.Msg>()
+        val mensajesOai = JSONArray()
+        for (i in 0 until arr.length()) {
+            val m = arr.optJSONObject(i) ?: continue
+            val imagenes = m.optJSONArray("images")?.length() ?: 0
+            val texto = if (imagenes > 0) {
+                m.optString("content") + "\n\n[imágenes omitidas: este modelo no admite visión]"
+            } else m.optString("content")
+            msgs.add(ChatCore.Msg(m.optString("role", "user"), texto))
+            mensajesOai.put(JSONObject().put("role", m.optString("role", "user")).put("content", texto))
+        }
+        if (msgs.isEmpty()) return ollamaError(s, 400, "sin mensajes")
+        val modelo = ChatCore.modelName ?: req.optString("model", "")
+        val stream = req.optBoolean("stream", true)
+        val opt = req.optJSONObject("options")
+        val temp = (opt?.opt("temperature") as? Number)?.toFloat()
+        val numPredict = (opt?.opt("num_predict") as? Number)?.toInt()?.takeIf { it > 0 }
+        val gen = ollamaGenOptions(opt)
+        // Open WebUI manda `tools` en el mismo formato que OpenAI: se usan si vienen.
+        val herramientas = req.optJSONArray("tools")
+        if (herramientas != null && herramientas.length() > 0) {
+            ollamaChatTools(s, req, mensajesOai, herramientas, modelo, temp, numPredict, gen)
+            return
+        }
+        served++
+        lastRequest = "#$served · ollama chat · " + msgs.last().text.take(40)
+        val t0 = System.nanoTime()
+        val salida = StringBuilder()
+        val promptTexto = msgs.joinToString("\n") { it.text }
+
+        if (!stream) {
+            val r = runCatching {
+                runBlocking { ChatCore.generate(msgs, temp, numPredict, onDelta = { salida.append(it) }, opts = gen) }
+            }
+            r.exceptionOrNull()?.let { e ->
+                return ollamaError(s, 500, e.message ?: e.javaClass.simpleName)
+            }
+            val u = ChatCore.usageOfPrompt(promptTexto, salida.toString())
+            respondJson(s, 200, ollamaFinal(modelo, System.nanoTime() - t0, u).put(
+                "message", JSONObject().put("role", "assistant").put("content", salida.toString())))
+            return
+        }
+        val (out, linea) = ndjsonSink(s)
+        var roto = false
+        try {
+            runBlocking {
+                ChatCore.generate(msgs, temp, numPredict, onDelta = { trozo ->
+                    salida.append(trozo)
+                    if (roto) return@generate
+                    runCatching {
+                        linea(JSONObject()
+                            .put("model", modelo)
+                            .put("created_at", java.time.Instant.now().toString())
+                            .put("message", JSONObject().put("role", "assistant").put("content", trozo))
+                            .put("done", false))
+                    }.onFailure { roto = true; ChatCore.requestCancel() }
+                }, opts = gen)
+            }
+            if (!roto) {
+                val u = ChatCore.usageOfPrompt(promptTexto, salida.toString())
+                linea(ollamaFinal(modelo, System.nanoTime() - t0, u).put(
+                    "message", JSONObject().put("role", "assistant").put("content", "")))
+            }
+        } catch (e: Throwable) {
+            if (!roto) runCatching { linea(JSONObject().put("error", e.message ?: e.javaClass.simpleName)) }
+        } finally {
+            runCatching { out.write("0\r\n\r\n".toByteArray()); out.flush() }
+        }
+    }
+
+    /**
+     * `/api/chat` con `tools`: se usa la plantilla nativa del modelo y, si contesta la llamada como
+     * texto (modelos sin entrenamiento de herramientas), se rescata. Ollama espera los argumentos
+     * como **objeto**, no como cadena.
+     */
+    private fun ollamaChatTools(
+        s: Socket,
+        req: JSONObject,
+        mensajesOai: JSONArray,
+        tools: JSONArray,
+        modelo: String,
+        temp: Float?,
+        numPredict: Int?,
+        gen: ChatCore.GenOptions,
+    ) {
+        served++
+        lastRequest = "#$served · ollama tools"
+        val t0 = System.nanoTime()
+        val turno = runCatching {
+            runBlocking { ChatCore.runNativeTools(mensajesOai.toString(), tools.toString(), "auto", temp, numPredict, gen) }
+        }.getOrElse { e ->
+            return ollamaError(s, 500, e.message ?: e.javaClass.simpleName)
+        }
+        val llamadas = turno.calls.ifEmpty {
+            listOfNotNull(ToolCalling.salvageCall(turno.content, ToolCalling.parseTools(req)))
+        }
+        val mensaje = JSONObject().put("role", "assistant")
+        if (llamadas.isNotEmpty()) {
+            mensaje.put("content", "")
+            mensaje.put("tool_calls", JSONArray().apply {
+                llamadas.forEach { c ->
+                    put(JSONObject().put("function", JSONObject()
+                        .put("name", c.name)
+                        .put("arguments", runCatching { JSONObject(c.arguments) }.getOrDefault(JSONObject()))))
+                }
+            })
+            android.util.Log.i("YumenodeTools", "ollama: ${llamadas.size} llamada(s) de herramienta")
+        } else {
+            mensaje.put("content", turno.content)
+        }
+        val u = ChatCore.usageOfPrompt(mensajesOai.toString(), turno.content)
+        val final = ollamaFinal(modelo, System.nanoTime() - t0, u).put("message", mensaje)
+        if (!req.optBoolean("stream", true)) {
+            respondJson(s, 200, final)
+            return
+        }
+        val (out, linea) = ndjsonSink(s)
+        try {
+            linea(JSONObject()
+                .put("model", modelo)
+                .put("created_at", java.time.Instant.now().toString())
+                .put("message", mensaje)
+                .put("done", false))
+            linea(final.put("message", JSONObject().put("role", "assistant").put("content", "")))
+        } catch (_: Throwable) {
+            // el cliente colgó
+        } finally {
+            runCatching { out.write("0\r\n\r\n".toByteArray()); out.flush() }
+        }
+    }
+
+    private fun ollamaGenerate(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+            ?: return ollamaError(s, 400, "cuerpo JSON inválido")
+        val prompt = req.optString("prompt")
+        if (prompt.isEmpty()) return ollamaError(s, 400, "falta prompt")
+        if (!ChatCore.isReady()) return ollamaError(s, 409, "no hay modelo cargado")
+        val modelo = ChatCore.modelName ?: req.optString("model", "")
+        val stream = req.optBoolean("stream", true)
+        val opt = req.optJSONObject("options")
+        val temp = (opt?.opt("temperature") as? Number)?.toFloat()
+        val numPredict = (opt?.opt("num_predict") as? Number)?.toInt()?.takeIf { it > 0 }
+        val gen = ollamaGenOptions(opt)
+        val msgs = listOf(ChatCore.Msg("user", prompt))
+        served++
+        lastRequest = "#$served · ollama generate · " + prompt.take(40)
+        val t0 = System.nanoTime()
+        val salida = StringBuilder()
+
+        if (!stream) {
+            val r = runCatching {
+                runBlocking { ChatCore.generate(msgs, temp, numPredict, onDelta = { salida.append(it) }, opts = gen) }
+            }
+            r.exceptionOrNull()?.let { e ->
+                return ollamaError(s, 500, e.message ?: e.javaClass.simpleName)
+            }
+            val u = ChatCore.usageOfPrompt(prompt, salida.toString())
+            respondJson(s, 200, ollamaFinal(modelo, System.nanoTime() - t0, u)
+                .put("response", salida.toString()))
+            return
+        }
+        val (out, linea) = ndjsonSink(s)
+        var roto = false
+        try {
+            runBlocking {
+                ChatCore.generate(msgs, temp, numPredict, onDelta = { trozo ->
+                    salida.append(trozo)
+                    if (roto) return@generate
+                    runCatching {
+                        linea(JSONObject()
+                            .put("model", modelo)
+                            .put("created_at", java.time.Instant.now().toString())
+                            .put("response", trozo)
+                            .put("done", false))
+                    }.onFailure { roto = true; ChatCore.requestCancel() }
+                }, opts = gen)
+            }
+            if (!roto) {
+                val u = ChatCore.usageOfPrompt(prompt, salida.toString())
+                linea(ollamaFinal(modelo, System.nanoTime() - t0, u).put("response", ""))
+            }
+        } catch (e: Throwable) {
+            if (!roto) runCatching { linea(JSONObject().put("error", e.message ?: e.javaClass.simpleName)) }
+        } finally {
+            runCatching { out.write("0\r\n\r\n".toByteArray()); out.flush() }
+        }
+    }
+
+    /** `/api/embed` (nuevo, `input`) y `/api/embeddings` (viejo, `prompt`). */
+    private fun ollamaEmbed(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+            ?: return ollamaError(s, 400, "cuerpo JSON inválido")
+        val textos = when (val entrada = req.opt("input") ?: req.opt("prompt")) {
+            is String -> listOf(entrada)
+            is JSONArray -> (0 until entrada.length()).map { entrada.optString(it) }
+            else -> emptyList()
+        }.filter { it.isNotEmpty() }
+        if (textos.isEmpty()) return ollamaError(s, 400, "falta input (texto o lista de textos)")
+        if (!ChatCore.isReady()) return ollamaError(s, 409, "no hay modelo cargado")
+        val vectores = runCatching { runBlocking { ChatCore.embedding(textos) } }.getOrElse { e ->
+            return ollamaError(s, 501, e.message ?: "este modelo no expone embeddings")
+        }
+        val modelo = ChatCore.modelName ?: ""
+        // Ollama viejo devuelve un único vector; el nuevo, una lista.
+        if (req.has("prompt") && !req.has("input")) {
+            respondJson(s, 200, JSONObject()
+                .put("embedding", JSONArray(vectores.first().map { it.toDouble() })))
+        } else {
+            respondJson(s, 200, JSONObject()
+                .put("model", modelo)
+                .put("embeddings", JSONArray().apply {
+                    vectores.forEach { v -> put(JSONArray(v.map { it.toDouble() })) }
+                })
+                .put("total_duration", 0L)
+                .put("load_duration", 0L)
+                .put("prompt_eval_count", textos.sumOf { it.length }))
+        }
     }
 
     private fun respondJson(s: Socket, code: Int, obj: JSONObject, extraHeaders: Map<String, String> = emptyMap()) =

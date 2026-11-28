@@ -272,7 +272,10 @@ class ApiService : Service() {
         }
         if (!enabled) return
 
-        val srv = ApiServer(port, key, role) { msg ->
+        val srv = ApiServer(
+            port, key, role,
+            modelsDir = java.io.File(applicationContext.filesDir, "models"),
+        ) { msg ->
             if (role == ApiServer.Role.CHAT) chatLast = msg else drawLast = msg
         }
         if (srv.start()) {
