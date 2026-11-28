@@ -1,6 +1,7 @@
 // Yumenode AI · (c) 2026 visitor257 · MIT License · github.com/visitor257/Yumenode AI
 package com.yumenode.ai
 
+import java.io.File
 import android.os.Process
 import android.util.Log
 import org.json.JSONArray
@@ -192,6 +193,94 @@ object ChatCore {
     var constraintError: String? = null
         private set
 
+    // ==================== Slots persistentes (KV en disco) ====================
+
+    /** Directorio de estados de slot; null si no hay GGUF cargado. */
+    @Volatile private var slotDir: File? = null
+
+    /** Clave del estado: modelo + versión del motor. Otro modelo/versión no sirve. */
+    @Volatile private var slotStamp: String? = null
+
+    /** Sesiones cuyo KV ya se restauró en esta carga de modelo. */
+    private val slotRestored = java.util.Collections.synchronizedSet(HashSet<Long>())
+
+    /**
+     * Conversación activa: de ella se restaura/guarda el KV. La fija la UI (MainActivity) y la
+     * usan los dos caminos de generación, el chat de la UI y las peticiones de la API.
+     */
+    @Volatile var slotSessionId: Long? = null
+
+    /**
+     * Prepara el guardado de KV: el motor escribe en [dir] y sólo se aceptan estados de este
+     * modelo y esta versión (el formato depende de `LLAMA_STATE_SEQ_VERSION`). Los estados de
+     * otras versiones o modelos se borran: no cargarían y ocupan espacio.
+     */
+    fun attachSlotDir(dir: File, modelFileName: String) {
+        slotDir = dir.apply { mkdirs() }
+        slotStamp = modelFileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(32) +
+            "-v" + BuildConfig.VERSION_CODE
+        synchronized(slotRestored) { slotRestored.clear() }
+        val prefix = "chat-${slotStamp}-"
+        runCatching {
+            slotDir?.listFiles { f -> f.name.startsWith("chat-") && !f.name.startsWith(prefix) }
+                ?.forEach { it.delete() }
+        }
+    }
+
+    private fun slotName(sessionId: Long): String? = slotStamp?.let { "chat-$it-$sessionId.slot" }
+
+    /**
+     * Restaura el KV de la sesión si hay estado guardado, una sola vez por carga de modelo.
+     * Nunca lanza: si el estado no carga (versión distinta o fichero roto) se descarta.
+     */
+    fun restoreSlotFor(sessionId: Long): Boolean {
+        val lm = llama ?: return false
+        val dir = slotDir ?: return false
+        val name = slotName(sessionId) ?: return false
+        if (synchronized(slotRestored) { sessionId in slotRestored }) return false
+        val f = File(dir, name)
+        if (!f.isFile) return false
+        synchronized(slotRestored) { slotRestored.add(sessionId) }
+        return runCatching {
+            lm.restoreSlot(0, name)
+            Log.i("YumenodeSlot", "KV restaurado (sesión $sessionId, ${f.length() / 1024} KB)")
+            true
+        }.getOrElse {
+            Log.w("YumenodeSlot", "no se pudo restaurar $name: ${it.message}")
+            f.delete()
+            false
+        }
+    }
+
+    /** Guarda el KV de la sesión. No espera a una generación en curso: se reintenta luego. */
+    fun saveSlotFor(sessionId: Long): Boolean {
+        val lm = llama ?: return false
+        if (busy) return false
+        val name = slotName(sessionId) ?: return false
+        return runCatching {
+            lm.saveSlot(0, name)
+            Log.i("YumenodeSlot", "KV guardado (sesión $sessionId)")
+            true
+        }.getOrElse {
+            Log.w("YumenodeSlot", "no se pudo guardar: ${it.message}")
+            false
+        }
+    }
+
+    /**
+     * Obliga a restaurar de disco la próxima vez que se use esta sesión. Se llama al **volver**
+     * a una conversación: el KV en memoria es el de la otra, y su estado está en el fichero.
+     */
+    fun invalidateSlotRestore(sessionId: Long) {
+        synchronized(slotRestored) { slotRestored.remove(sessionId) }
+    }
+
+    /** Estado de una sesión eliminada: ya no sirve para nada. */
+    fun dropSlotFor(sessionId: Long) {
+        val dir = slotDir ?: return
+        slotName(sessionId)?.let { File(dir, it).delete() }
+    }
+
     /** true si el backend cargado admite decodificación restringida (GGUF). */
     fun supportsJsonSchema(): Boolean = llama != null
 
@@ -342,6 +431,9 @@ object ChatCore {
         jsonSchema: String? = null,
         opts: GenOptions = GenOptions(),
     ): String {
+        // Estado persistido de la conversación: se restaura una vez por carga de modelo, de modo
+        // que ni la UI ni la API vuelven a procesar el historial completo tras reiniciar.
+        slotSessionId?.let { restoreSlotFor(it) }
         val msgs = buildMsgs(messages)
         // Mismo historial en formato OAI: lo necesita el camino chat del binding.
         val messagesJson = JSONArray().apply {

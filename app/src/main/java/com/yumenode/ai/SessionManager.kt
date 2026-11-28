@@ -92,6 +92,7 @@ class SessionManager(private val context: Context) {
     fun setCurrent(s: ChatSession) { current = s }
     fun addSession(s: ChatSession) { sessions.add(s); current = s }
     fun removeSession(s: ChatSession) {
+        ChatCore.dropSlotFor(s.id)
         val idx = sessions.indexOf(s)
         if (idx >= 0) {
             sessions.removeAt(idx)

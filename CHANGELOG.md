@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **KV persistente por conversación (slots).** El estado del KV se guarda en `files/slots/` al
+  pasar la app a segundo plano o al cambiar de conversación, y se restaura la primera vez que se
+  usa esa conversación con el modelo cargado. Medido en dispositivo con una conversación de 1030
+  tokens: primer turno tras reiniciar en **43,9 ms y 1 token procesado**, frente a **11.630 ms y
+  1030 tokens** sin estado (control con el fichero borrado). El estado lleva en el nombre modelo +
+  `versionCode` (el formato depende de `LLAMA_STATE_SEQ_VERSION`): los de otra versión u otro
+  modelo se descartan, y el de una conversación borrada se elimina.
+
 - **`usage` real en la API**: `prompt_tokens`/`completion_tokens` se cuentan con el tokenizador
   del modelo (`handleTokenize`), con el prompt **ya renderizado por la plantilla**, en lugar de
   `caracteres / 4`. Medido en dispositivo: un prompt de 129 caracteres en chino son **89 tokens**

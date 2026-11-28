@@ -114,6 +114,7 @@ class ChatSessionController(private val host: ChatSessionHost) : ThemeAliases {
         val s = ChatSession(System.currentTimeMillis(), getString(R.string.s_109))
         sessions += s
         current = s
+        ChatCore.slotSessionId = s.id
         restoreSession()
         // Un chat nuevo empieza en blanco: el borrador (o el texto compartido)
         // que quedó en la caja de entrada pertenece a la conversación anterior.
@@ -124,8 +125,16 @@ class ChatSessionController(private val host: ChatSessionHost) : ThemeAliases {
     fun switchTo(s: ChatSession) {
         if (s === current) return
         if (busy) { toast(getString(R.string.s_144)); return }
+        // Al cambiar de conversación se guarda el KV de la anterior: al volver, se restaura.
+        if (ChatCore.supportsJsonSchema()) {
+            val leaving = current.id
+            host.scope.launch(kotlinx.coroutines.Dispatchers.IO) { ChatCore.saveSlotFor(leaving) }
+        }
         sessionManager.save()
         current = s
+        ChatCore.slotSessionId = s.id
+        // El KV en memoria es el de la conversación anterior: al volver, se restaura el suyo.
+        ChatCore.invalidateSlotRestore(s.id)
         restoreSession()
         sessionManager.save()
     }
@@ -152,7 +161,11 @@ class ChatSessionController(private val host: ChatSessionHost) : ThemeAliases {
             .setPositiveButton(getString(R.string.s_050)) { _, _ ->
                 val wasCurrent = s === current
                 sessions.remove(s)
-                if (wasCurrent) { current = sessions.last(); restoreSession() }
+                if (wasCurrent) {
+                    current = sessions.last()
+                    ChatCore.slotSessionId = current.id
+                    restoreSession()
+                }
                 sessionManager.save()
                 if (drawerOpen) refreshDrawer()
                 toast(getString(R.string.s_086))

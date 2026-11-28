@@ -686,6 +686,7 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
                 s
             }
         } ?: ChatSession(System.currentTimeMillis(), getString(R.string.s_109))
+        syncSlotSession()
         buildUi()
         if (gpuCrashNotice) {
             gpuCrashNotice = false
@@ -753,10 +754,23 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         sessionManager.syncFrom(convertedSessions, convertedSessions.find { it.id == current?.id })
     }
 
+    /** La sesión activa manda sobre qué KV se restaura y se guarda. */
+    private fun syncSlotSession() {
+        ChatCore.slotSessionId = currentSession.id
+    }
+
     override fun onPause() {
         super.onPause()
+        syncSlotSession()
         syncSessionToManager()
         sessionManager.save()
+        // KV de la conversación actual: se guarda al salir para reanudar sin re-prefill.
+        // El motor no puede guardar mientras genera, así que se intenta y si está ocupado se
+        // queda el estado anterior (saveSlotFor devuelve false sin esperar).
+        if (ChatCore.supportsJsonSchema()) {
+            val id = currentSession.id
+            scope.launch(Dispatchers.IO) { ChatCore.saveSlotFor(id) }
+        }
         drawPageInternal?.persistAll()   // Persist draw params as a safety net
     }
 

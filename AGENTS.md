@@ -83,6 +83,10 @@ La app puede servir el modelo de chat **cargado en el dispositivo** por HTTP, co
 formato OpenAI. Esto permite apuntar un agente local (OpenCode, Hermes, Codex, etc.)
 al modelo del teléfono:
 
+- **Estado de conversación en `files/slots/`**: el KV del slot 0 se guarda al pasar a segundo
+  plano o al cambiar de conversación y se restaura en el primer turno de esa conversación (uno por
+  carga de modelo). El nombre incluye modelo + `versionCode`; un fichero que no cargue se borra y
+  se sigue sin restaurar. Para medir la ganancia: `n_prompt_tokens_processed` en `/metrics`.
 - `GET /metrics`: contadores del motor (`llama-server`): tokens y ms de prefill, tokens generados,
   slots y `n_prompt_tokens_cached_total` (sirve para comprobar que la reutilización de prefijo
   funciona). Responde 501 con modelos LiteRT o de dibujo.

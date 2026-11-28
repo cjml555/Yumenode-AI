@@ -1,6 +1,7 @@
 // Yumenode AI · (c) 2026 visitor257 · MIT License · github.com/visitor257/Yumenode AI
 package com.yumenode.ai
 
+import java.io.File
 import android.app.Activity
 import android.graphics.Color
 import android.widget.CheckBox
@@ -130,6 +131,7 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
             poolingType = host.chatEmbPooling,
             loraPath = host.chatLoraPath,
             loraScale = host.chatLoraScale,
+            slotSavePath = File(host.activity.filesDir, "slots").apply { mkdirs() }.absolutePath,
         )
         val m = LlamaModel(params)
         val vok = try { m.supportsVision() } catch (_: Throwable) { false }
@@ -143,6 +145,7 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
                 m, path.substringAfterLast('/'), vok,
                 backend = "llama.cpp " + if (onGpu) "Vulkan" else "CPU",
             )
+            ChatCore.attachSlotDir(File(host.activity.filesDir, "slots"), path.substringAfterLast('/'))
             ChatCore.setGpuPriority(host.prefBool(KEY_GPU_PRIORITY, false))
             host.modelSupportsThinking =
                 host.guessSupportsThinking(path.substringAfterLast('/'))

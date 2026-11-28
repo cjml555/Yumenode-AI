@@ -46,6 +46,7 @@ internal object ModelLoadSpecs {
         poolingType: String = "mean",
         loraPath: String? = null,
         loraScale: Float = 1.0f,
+        slotSavePath: String? = null,
     ): ModelParameters {
         val params = ModelParameters()
             .setModel(path)
@@ -83,6 +84,8 @@ internal object ModelLoadSpecs {
         }
         // LoRA adapter: merge at load time via addLoraScaledAdapter (path, scale).
         loraPath?.let { if (File(it).isFile) params.addLoraScaledAdapter(it, loraScale) }
+        // Slots: directorio donde guardar/restaurar el estado del KV (reanudar sin re-prefill).
+        slotSavePath?.let { params.setSlotSavePath(it) }
         // Multimodal: sin el proyector de visión el gguf no acepta imágenes.
         mmprojPath?.let { if (File(it).isFile) params.setMmproj(it) }
         return params
