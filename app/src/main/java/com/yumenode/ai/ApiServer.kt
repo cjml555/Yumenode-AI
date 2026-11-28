@@ -786,7 +786,6 @@ class ApiServer(
         // Decirlo es mejor que tragárselo: el cliente sabría que pidió algo que no recibió.
         if (!ChatCore.supportsJsonSchema()) {
             val pidio = when {
-                (req.optJSONArray("tools")?.length() ?: 0) > 0 -> "tools"
                 ToolCalling.responseFormatSchema(req) != null -> "response_format"
                 (req.opt("logprobs") as? Boolean) == true ||
                     (req.opt("logprobs") as? Number)?.toInt()?.let { it > 0 } == true -> "logprobs"
@@ -828,14 +827,15 @@ class ApiServer(
         // se le describe cada tool en un mensaje de sistema y se le obliga a
         // responder un JSON válido (withJsonSchema); luego se traduce a
         // `tool_calls` de OpenAI.
-        val tools = if (ChatCore.supportsJsonSchema() && ToolCalling.toolsAllowed(req)) {
-            ToolCalling.parseTools(req)
-        } else emptyList()
+        // Las herramientas funcionan en los DOS motores: con GGUF la llamada se restringe con
+        // gramática; con LiteRT (sin decodificación restringida) se pide por sobre y se rescata.
+        val tools = if (ToolCalling.toolsAllowed(req)) ToolCalling.parseTools(req) else emptyList()
         val forcedTool = if (tools.isEmpty()) null else ToolCalling.forcedTool(req)
         // Si el último mensaje es el resultado de una herramienta, se le pide al
         // modelo que responda con esa información en vez de volver a llamarla.
         val afterToolResult = messages.lastOrNull()?.role == "tool"
-        val toolSchema = if (tools.isEmpty()) null else ToolCalling.responseSchema(tools, forcedTool)
+        val toolSchema = if (tools.isEmpty() || !ChatCore.supportsJsonSchema()) null
+            else ToolCalling.responseSchema(tools, forcedTool)
         // response_format solo aplica cuando no hay tools (si hay, manda el schema de tools)
         val formatSchema = if (tools.isEmpty() && ChatCore.supportsJsonSchema()) {
             ToolCalling.responseFormatSchema(req)
@@ -860,7 +860,7 @@ class ApiServer(
         // ---- Camino nativo: el modelo usa su propia plantilla de herramientas (requiere jinja).
         // Se intenta primero y, si el backend no puede (modelo sin plantilla de herramientas o
         // build sin jinja), se sigue con el sobre JSON de siempre en vez de fallar.
-        if (tools.isNotEmpty()) {
+        if (tools.isNotEmpty() && ChatCore.supportsJsonSchema()) {
             val nativeTurn = runCatching {
                 runBlocking {
                     ChatCore.runNativeTools(
@@ -910,6 +910,13 @@ class ApiServer(
                 return
             }
             var parsed = if (tools.isEmpty()) null else ToolCalling.parseOutput(raw)
+            // Sin decodificación restringida el modelo puede escribir la llamada como texto:
+            // se rescata igual que en el camino nativo.
+            if (tools.isNotEmpty() && parsed?.call == null) {
+                ToolCalling.salvageCall(raw, tools)?.let { c ->
+                    parsed = ToolCalling.Result(ToolCalling.Call(c.name, c.arguments), "")
+                }
+            }
             var finalRaw = raw
             if (toolRequired && parsed?.call == null) {
                 val forcedName = tools.first().name
@@ -1029,6 +1036,7 @@ class ApiServer(
                     effectiveMessages, temperature, maxTokens, onDelta = {}, jsonSchema = schema, opts = opts
                 ) }
                 val call = ToolCalling.parseOutput(raw).call
+                    ?: ToolCalling.salvageCall(raw, tools)?.let { ToolCalling.Call(it.name, it.arguments) }
                 if (call != null) {
                     val calls = JSONArray().put(
                         OpenAiApi.toolCall("call_" + System.nanoTime().toString(36), call.name, call.arguments)

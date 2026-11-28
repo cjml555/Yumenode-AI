@@ -246,6 +246,20 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (herramientas en LiteRT)
+- **Tool calling con modelos `.litertlm`**: antes se respondía 400. Ahora se describe cada herramienta
+  en un mensaje de sistema, se pide la llamada como JSON y se traduce a `tool_calls` (con rescate por
+  conteo de llaves si el modelo la escribe suelta). Verificado con qwen3-0.6b: `finish_reason:
+  "tool_calls"` y `get_weather({"city":"Toluca"})`, tanto de una vez como en streaming.
+  Con `.gguf` todo sigue igual: gramática y plantilla nativa, sin cambios.
+
+### Investigado (GPU en LiteRT)
+- **No recorta: se detiene antes.** Con `temperature=0` (voraz, misma semilla) los dos backends
+  divergen **en el primer token** — CPU escribe «1, 2, 3…» y GPU «El, uno, dos…». Con muestreo voraz,
+  logits idénticos darían el mismo texto: **los logits difieren** (el delegado calcula en fp16 y el
+  modelo es int4), así que la GPU llega a su EOS mucho antes. No es el límite de tokens (con
+  `max_tokens=200` y un prompt largo generó 200), ni el muestreo, ni nuestro código.
+
 ### Changed (LiteRT-LM 0.18.0 → 0.20.0)
 - Dependencia actualizada a **litertlm-android 0.20.0** (compila e instala sin cambios de código).
   Novedades que nos sirven: **decodificación especulativa** (`SpeculativeDecodingConfig` con
