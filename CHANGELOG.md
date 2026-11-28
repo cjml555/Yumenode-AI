@@ -6,8 +6,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.4.23] - 2026-11-28
-
 ### Added
 - **`logprobs`** en `/v1/chat/completions` (`logprobs: true` + `top_logprobs: N`) y en
   `/v1/completions` (`logprobs: N`), con el formato exacto del estándar: `content[]` con
