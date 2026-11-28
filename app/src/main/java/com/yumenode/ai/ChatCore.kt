@@ -586,6 +586,40 @@ object ChatCore {
         return Usage(pc, countTokens(answer) ?: 0)
     }
 
+    /** Metadatos del GGUF cargado: los que publica `/props` y `/api/show`. */
+    data class ModelMetaInfo(
+        val architecture: String?,
+        val name: String?,
+        val nCtxTrain: Int,
+        val nEmbd: Int,
+        val nVocab: Int,
+        val nParams: Long,
+        val sizeBytes: Long,
+        val ftype: String?,
+        val chatTemplate: String?,
+        val vision: Boolean,
+    )
+
+    /** Metadatos del modelo cargado, o null si no hay GGUF (LiteRT no los expone así). */
+    fun metaInfo(): ModelMetaInfo? = llama?.let { lm ->
+        runCatching {
+            val m = lm.modelMeta
+            ModelMetaInfo(
+                architecture = m.architecture,
+                name = m.modelName,
+                nCtxTrain = m.nCtxTrain,
+                nEmbd = m.nEmbd,
+                nVocab = m.nVocab,
+                nParams = m.nParams,
+                sizeBytes = m.size,
+                ftype = m.ftype,
+                // La plantilla puede ser enorme o fallar al materializarse: nunca debe tumbar /props.
+                chatTemplate = runCatching { m.chatTemplate }.getOrNull(),
+                vision = m.supportsVision(),
+            )
+        }.getOrNull()
+    }
+
     /** JSON de métricas del servidor embebido (timings, slots, caché de prompt) o null. */
     fun metricsJson(): String? = llama?.let { runCatching { it.metrics }.getOrNull() }
 

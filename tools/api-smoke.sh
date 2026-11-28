@@ -342,6 +342,20 @@ else
 fi
 
 # ---------------------------------------------------------------- Ollama (/api/*)
+
+# /props: contexto y plantilla del modelo cargado, sacados del GGUF
+code=$(curl -sS -m 15 -o "$TMP/opr.json" -w '%{http_code}' "$BASE/props" 2>/dev/null)
+if [ "$code" = "200" ] && py "
+import json
+d=json.load(open('$TMP/opr.json'))
+n=(d.get('default_generation_settings') or {}).get('n_ctx',0)
+exit(0 if d.get('model_path') and n and n>0 else 1)
+"; then
+  ok "/props (contexto real del GGUF)"
+else
+  bad "/props" "http=$code"
+fi
+
 head1 "Ollama"
 
 code=$(curl -sS -m 10 -o "$TMP/ov.json" -w '%{http_code}' "$BASE/api/version" 2>/dev/null)
@@ -385,7 +399,7 @@ fi
 code=$(curl -sS -m 300 -o "$TMP/otc.json" -w '%{http_code}' -X POST "$BASE/api/chat" -H 'Content-Type: application/json' -d '{
   "model":"x","stream":false,
   "messages":[{"role":"user","content":"Que tiempo hace en Toluca? Usa la herramienta."}],
-  "options":{"num_predict":80},
+  "options":{"num_predict":80,"temperature":0.1},
   "tools":[{"type":"function","function":{"name":"get_weather","description":"Clima",
             "parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}]}' 2>/dev/null)
 if [ "$code" = "200" ] && py "
@@ -406,6 +420,25 @@ if [ "$code" = "200" ] && py "import json;d=json.load(open('$TMP/og.json'));exit
   ok "/api/generate"
 else
   bad "/api/generate" "http=$code"
+fi
+
+# format:"json" de Ollama -> decodificacion restringida a un objeto JSON
+code=$(curl -sS -m 300 -o "$TMP/oj.json" -w '%{http_code}' -X POST "$BASE/api/chat" -H 'Content-Type: application/json' -d '{
+  "model":"x","stream":false,"format":"json","options":{"num_predict":60,"temperature":0.1},
+  "messages":[{"role":"user","content":"Devuelve un JSON con las claves nombre y edad de Ana, 30 anios."}]}' 2>/dev/null)
+if [ "$code" = "200" ] && py "
+import json
+d=json.load(open('$TMP/oj.json'))
+c=(d.get('message') or {}).get('content') or ''
+try:
+    o=json.loads(c.strip().strip('\`').replace('json\n','',1))
+except Exception:
+    exit(1)
+exit(0 if isinstance(o,dict) and o else 1)
+"; then
+  ok "/api/chat con format=json devuelve JSON valido"
+else
+  bad "/api/chat format=json" "http=$code"
 fi
 
 # el registro de modelos de Ollama no existe aqui: debe decirlo, no fingir

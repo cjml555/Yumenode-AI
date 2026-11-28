@@ -173,6 +173,8 @@ class ApiServer(
             method == "GET" && path == "/v1/models" -> respondJson(s, 200, modelsJson())
 
             // ---- Ollama (/api/*): para Open WebUI y todo lo que habla su protocolo ----
+            method == "GET" && path == "/props" ->
+                if (role == Role.CHAT) respondJson(s, 200, propsJson()) else wrongRole(s, "/props", "chat")
             method == "GET" && path == "/api/version" -> respondJson(
                 s, 200, JSONObject().put("version", OLLAMA_COMPAT_VERSION))
             method == "GET" && path == "/api/tags" -> respondJson(s, 200, ollamaTags())
@@ -1158,6 +1160,39 @@ class ApiServer(
     private fun ollamaError(s: Socket, code: Int, msg: String) =
         respondJson(s, code, JSONObject().put("error", msg))
 
+    /**
+     * `/props` de llama-server: lo que un cliente consulta para saber si el modelo le sirve
+     * (contexto, plantilla, arquitectura). Los datos salen del GGUF, no de una tabla.
+     */
+    private fun propsJson(): JSONObject {
+        val meta = ChatCore.metaInfo()
+        val preset = ModelPresets.presetFor(ChatCore.modelName)
+        val params = JSONObject()
+            .put("temperature", preset.temperature.toDouble())
+            .put("top_p", preset.topP.toDouble())
+            .put("top_k", preset.topK)
+        return JSONObject()
+            .put("model_path", ChatCore.modelName ?: "")
+            .put("model_alias", ChatCore.modelName ?: "")
+            .put("chat_template", meta?.chatTemplate ?: "")
+            .put("total_slots", 1)
+            .put("build_info", "yumenode · llama.cpp (android)")
+            .put("default_generation_settings", JSONObject()
+                .put("n_ctx", meta?.nCtxTrain ?: 0)
+                .put("params", params))
+            .put("model_meta", JSONObject().apply {
+                put("architecture", meta?.architecture ?: preset.family)
+                put("name", meta?.name ?: "")
+                put("n_ctx_train", meta?.nCtxTrain ?: 0)
+                put("n_embd", meta?.nEmbd ?: 0)
+                put("n_vocab", meta?.nVocab ?: 0)
+                put("n_params", meta?.nParams ?: 0L)
+                put("size_bytes", meta?.sizeBytes ?: 0L)
+                put("ftype", meta?.ftype ?: "")
+                put("vision", meta?.vision ?: false)
+            })
+    }
+
     /** Detalles que Ollama espera en `tags`/`show`. */
     private fun ollamaDetails(nombre: String): JSONObject {
         val familia = ModelPresets.presetFor(nombre).family
@@ -1234,11 +1269,23 @@ class ApiServer(
         if (!cargado) {
             return ollamaError(s, 404, "$nombre no está cargado: Ollama mostraría la ficha del registro, y aquí no hay registro")
         }
+        val meta = ChatCore.metaInfo()
+        val arch = meta?.architecture ?: ModelPresets.presetFor(nombre).family
+        val info = JSONObject()
+            .put("general.architecture", arch)
+        if (meta != null) {
+            info.put("general.parameter_count", meta.nParams)
+            info.put("general.file_type", meta.ftype ?: "")
+            info.put("$arch.context_length", meta.nCtxTrain)
+            info.put("$arch.embedding_length", meta.nEmbd)
+            info.put("$arch.vocab_size", meta.nVocab)
+        }
+        if (meta?.vision == true) caps.put("vision")
         respondJson(s, 200, JSONObject()
             .put("model", nombre)
             .put("modified_at", java.time.Instant.now().toString())
             .put("details", ollamaDetails(nombre))
-            .put("model_info", JSONObject().put("general.architecture", ModelPresets.presetFor(nombre).family))
+            .put("model_info", info)
             .put("capabilities", caps)
             .put("license", "")
             .put("system", "")
@@ -1257,6 +1304,17 @@ class ApiServer(
         .put("prompt_eval_duration", 0L)
         .put("eval_count", u?.completion ?: 0)
         .put("eval_duration", ns)
+
+    /**
+     * `format` de Ollama: `"json"` pide un objeto JSON válido, y un objeto es ya el esquema.
+     * Se traduce al mismo `jsonSchema` que usa `response_format` en el camino OpenAI.
+     */
+    private fun ollamaSchema(req: JSONObject): String? = when (val f = req.opt("format")) {
+        null, JSONObject.NULL -> null
+        is String -> if (f.equals("json", ignoreCase = true)) "{\"type\":\"object\"}" else null
+        is JSONObject -> f.toString()
+        else -> null
+    }
 
     /** Opciones de Ollama (`options`) → las nuestras. */
     private fun ollamaGenOptions(opt: JSONObject?): ChatCore.GenOptions {
@@ -1305,6 +1363,7 @@ class ApiServer(
         val temp = (opt?.opt("temperature") as? Number)?.toFloat()
         val numPredict = (opt?.opt("num_predict") as? Number)?.toInt()?.takeIf { it > 0 }
         val gen = ollamaGenOptions(opt)
+        val esquema = ollamaSchema(req).takeIf { ChatCore.supportsJsonSchema() }
         // Open WebUI manda `tools` en el mismo formato que OpenAI: se usan si vienen.
         val herramientas = req.optJSONArray("tools")
         if (herramientas != null && herramientas.length() > 0) {
@@ -1319,7 +1378,7 @@ class ApiServer(
 
         if (!stream) {
             val r = runCatching {
-                runBlocking { ChatCore.generate(msgs, temp, numPredict, onDelta = { salida.append(it) }, opts = gen) }
+                runBlocking { ChatCore.generate(msgs, temp, numPredict, onDelta = { salida.append(it) }, jsonSchema = esquema, opts = gen) }
             }
             r.exceptionOrNull()?.let { e ->
                 return ollamaError(s, 500, e.message ?: e.javaClass.simpleName)
@@ -1343,7 +1402,7 @@ class ApiServer(
                             .put("message", JSONObject().put("role", "assistant").put("content", trozo))
                             .put("done", false))
                     }.onFailure { roto = true; ChatCore.requestCancel() }
-                }, opts = gen)
+                }, jsonSchema = esquema, opts = gen)
             }
             if (!roto) {
                 val u = ChatCore.usageOfPrompt(promptTexto, salida.toString())
@@ -1430,6 +1489,7 @@ class ApiServer(
         val temp = (opt?.opt("temperature") as? Number)?.toFloat()
         val numPredict = (opt?.opt("num_predict") as? Number)?.toInt()?.takeIf { it > 0 }
         val gen = ollamaGenOptions(opt)
+        val esquema = ollamaSchema(req).takeIf { ChatCore.supportsJsonSchema() }
         val msgs = listOf(ChatCore.Msg("user", prompt))
         served++
         lastRequest = "#$served · ollama generate · " + prompt.take(40)
@@ -1438,7 +1498,7 @@ class ApiServer(
 
         if (!stream) {
             val r = runCatching {
-                runBlocking { ChatCore.generate(msgs, temp, numPredict, onDelta = { salida.append(it) }, opts = gen) }
+                runBlocking { ChatCore.generate(msgs, temp, numPredict, onDelta = { salida.append(it) }, jsonSchema = esquema, opts = gen) }
             }
             r.exceptionOrNull()?.let { e ->
                 return ollamaError(s, 500, e.message ?: e.javaClass.simpleName)
@@ -1462,7 +1522,7 @@ class ApiServer(
                             .put("response", trozo)
                             .put("done", false))
                     }.onFailure { roto = true; ChatCore.requestCancel() }
-                }, opts = gen)
+                }, jsonSchema = esquema, opts = gen)
             }
             if (!roto) {
                 val u = ChatCore.usageOfPrompt(prompt, salida.toString())
