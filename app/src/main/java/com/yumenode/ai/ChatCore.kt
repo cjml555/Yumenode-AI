@@ -198,7 +198,12 @@ object ChatCore {
         busy = true
         cancelFlag = false
         try {
-            withContext(Dispatchers.IO) { lm.embed(inputs) }
+            val raw = withContext(Dispatchers.IO) { lm.embed(inputs) }
+            // Invariante de la API: vectores listos para similitud coseno. En el AAR 6.0.0
+            // el backend ya normaliza (comprobado en dispositivo: norma 1.0 exacta incluso
+            // con la normalización de la app desactivada), así que esto es idempotente y
+            // sirve de red si una versión futura del bind dejara de hacerlo.
+            raw.map(EmbeddingMath::l2Normalize)
         } finally {
             busy = false
         }

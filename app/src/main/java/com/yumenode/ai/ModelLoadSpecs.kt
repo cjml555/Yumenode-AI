@@ -28,6 +28,10 @@ internal object ModelLoadSpecs {
      *   binario no trae backend Vulkan, ggml lo ignora y sigue en CPU.
      * @param cacheTypeK cuantización del cache K (F16 = sin cuantizar).
      * @param cacheTypeV cuantización del cache V.
+     * @param embeddings true = modo embeddings (sin KV cache, pooling OAI-compatible).
+     * @param poolingType tipo de pooling ("mean", "cls", "last") — solo usado si embeddings=true.
+     * @param loraPath ruta a un .gguf LoRA, o null.
+     * @param loraScale factor de escala (alpha) para el LoRA.
      */
     fun llamaParams(
         path: String,
@@ -39,6 +43,9 @@ internal object ModelLoadSpecs {
         cacheTypeK: CacheType = CacheType.Q8_0,
         cacheTypeV: CacheType = CacheType.Q8_0,
         embeddings: Boolean = false,
+        poolingType: String = "mean",
+        loraPath: String? = null,
+        loraScale: Float = 1.0f,
     ): ModelParameters {
         val params = ModelParameters()
             .setModel(path)
@@ -66,8 +73,16 @@ internal object ModelLoadSpecs {
             // llama.cpp exige un pooling OAI-compatible: con NONE (el default)
             // /v1/embeddings falla con "Pooling type 'none' is not OAI compatible".
             params.enableEmbedding()
-            params.setPoolingType(PoolingType.MEAN)
+            when (poolingType.lowercase()) {
+                "cls" -> params.setPoolingType(PoolingType.CLS)
+                "last" -> params.setPoolingType(PoolingType.LAST)
+                else -> params.setPoolingType(PoolingType.MEAN)
+            }
+            // La normalización L2 no existe en ModelParameters 6.0.0: el backend del AAR
+            // ya devuelve vectores normalizados y ChatCore.embedding() lo reafirma.
         }
+        // LoRA adapter: merge at load time via addLoraScaledAdapter (path, scale).
+        loraPath?.let { if (File(it).isFile) params.addLoraScaledAdapter(it, loraScale) }
         // Multimodal: sin el proyector de visión el gguf no acepta imágenes.
         mmprojPath?.let { if (File(it).isFile) params.setMmproj(it) }
         return params

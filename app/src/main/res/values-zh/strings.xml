@@ -516,6 +516,20 @@
     <string name="s_emb_toggle">嵌入模式（用于 /v1/embeddings）</string>
     <string name="s_emb_hint">加载 GGUF 时不使用 KV 缓存以计算向量；对话会变慢。重新加载模型后生效。</string>
     <string name="s_emb_need_reload">嵌入模式已更改：重新加载模型以生效。</string>
+    <string name="s_emb_pooling_label">池化类型</string>
+    <string name="s_emb_pooling_hint">如何把各个 token 的向量合并成一个嵌入。MEAN = 平均（默认），CLS = 第一个 token，LAST = 最后一个 token。</string>
+    <string name="s_emb_normalize_hint">输出已归一化：向量返回时已做 L2 归一化（可直接用于余弦相似度，兼容 OpenAI）。原生绑定不提供关闭选项。</string>
+    <string name="s_chat_lora_label">LoRA 适配器</string>
+    <string name="s_chat_lora_hint">可选的 .gguf LoRA，在加载模型时应用。无需重新训练即可加入风格或领域。</string>
+    <string name="s_chat_lora_scale_label">LoRA 强度（alpha）</string>
+    <string name="s_chat_lora_scale_hint">LoRA 的缩放系数（alpha）。1.0 = 完整强度。</string>
+    <string name="s_chat_lora_pick">选择 LoRA 文件（.gguf）</string>
+    <string name="s_chat_lora_clear">移除 LoRA</string>
+    <string name="s_chat_lora_none">未选择 LoRA</string>
+    <string name="s_chat_lora_cleared">已移除 LoRA：重新加载模型后生效。</string>
+    <string name="s_chat_lora_copied">已复制 LoRA：重新加载模型后生效。</string>
+    <string name="s_chat_lora_not_gguf">请选择 .gguf 格式的 LoRA 文件</string>
+    <string name="s_chat_lora_copy_failed">无法复制 LoRA：%1$s</string>
     <string name="s_search_chats">搜索历史…</string>
     <string name="s_no_results">没有结果</string>
     <string name="s_a11y_menu">打开对话列表</string>

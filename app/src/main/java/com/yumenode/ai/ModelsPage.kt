@@ -74,6 +74,20 @@ class ModelsPage(private val host: ModelsHost) : ThemeAliases {
     var loraBox: LinearLayout? = null
         private set
 
+    // Chat embeddings extra controls
+    var embPoolingSpinner: Spinner? = null
+        private set
+    var embExtraContainer: LinearLayout? = null
+        private set
+
+    // Chat LoRA controls
+    var chatLoraStatusTv: TextView? = null
+        private set
+    var chatLoraBox: LinearLayout? = null
+        private set
+    var chatLoraScaleEdit: EditText? = null
+        private set
+
     private fun dp(p: Int): Int = UiScale.dpToPx(p, activity.resources.displayMetrics.density)
     private fun getString(resId: Int): String = activity.getString(resId)
     private fun matchWrap(topMargin: Int = 0) =
@@ -135,6 +149,58 @@ class ModelsPage(private val host: ModelsHost) : ThemeAliases {
         card.addView(embCheck, matchWrap(topMargin = 6))
         card.addView(ui.hintText(getString(R.string.s_emb_hint)), matchWrap(topMargin = 2))
 
+        // Extra controles embeddings: pooling + normalize (visibles solo si embCheck.isChecked)
+        val extraContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (host.chatEmbeddings) View.VISIBLE else View.GONE
+        }
+        // Pooling type spinner
+        val poolingSpinner = Spinner(activity).apply {
+            adapter = ArrayAdapter(
+                activity,
+                android.R.layout.simple_spinner_item,
+                arrayOf("MEAN", "CLS", "LAST")
+            ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            setSelection(when (host.chatEmbPooling.lowercase()) {
+                "cls" -> 1
+                "last" -> 2
+                else -> 0
+            })
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p0: AdapterView<*>?, p1: View?, p2: Int, p3: Long) {
+                    val selectedVal = arrayOf("mean", "cls", "last")[p2]
+                    // El Spinner dispara onItemSelected al montarse: sin este filtro
+                    // saldría el aviso de «recarga el modelo» en cada arranque.
+                    if (selectedVal != host.chatEmbPooling.lowercase()) host.onSetChatEmbPooling(selectedVal)
+                }
+                override fun onNothingSelected(p0: AdapterView<*>?) {}
+            }
+        }
+        val poolingRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(TextView(activity).apply {
+                text = getString(R.string.s_emb_pooling_label)
+                textSize = 13f
+                setTextColor(C_TEXT)
+                setPadding(dp(0), 0, dp(8), 0)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(poolingSpinner, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        extraContainer.addView(poolingRow, matchWrap(topMargin = 6))
+        extraContainer.addView(ui.hintText(getString(R.string.s_emb_pooling_hint)), matchWrap(topMargin = 2))
+
+        // Sin control de normalización: el backend (llama-server embebido en el AAR) ya
+        // devuelve los vectores L2-normalizados y no expone `embd_normalize`. Un checkbox
+        // aquí no podría desactivarlo, así que se informa en lugar de mentir.
+        extraContainer.addView(ui.hintText(getString(R.string.s_emb_normalize_hint)), matchWrap(topMargin = 4))
+
+        card.addView(extraContainer, matchWrap(topMargin = 6))
+
+        // Guardar referencias para toggle visibility
+        embPoolingSpinner = poolingSpinner
+        embExtraContainer = extraContainer
+
         // ================= Chat model =================
         val chatCard = ui.sectionCard()
         chatCard.addView(ui.pageTitle(getString(R.string.s_076)))
@@ -188,6 +254,58 @@ class ModelsPage(private val host: ModelsHost) : ThemeAliases {
             matchWrap(topMargin = 8)
         )
         host.onRefreshMmprojUi()
+
+        // ---- Chat LoRA adapter (.gguf) ----
+        chatCard.addView(ui.divider(), matchWrap(topMargin = 10))
+        chatCard.addView(ui.subTitle(getString(R.string.s_chat_lora_label)), matchWrap(topMargin = 10))
+        chatCard.addView(ui.hintText(getString(R.string.s_chat_lora_hint)), matchWrap(topMargin = 4))
+        val chatLoraStatus = TextView(activity).apply {
+            text = getString(R.string.s_chat_lora_none)
+            textSize = 12f
+            setTextColor(C_SUBTEXT)
+        }
+        chatCard.addView(chatLoraStatus, matchWrap(topMargin = 6))
+        chatCard.addView(
+            ui.actionButton(getString(R.string.s_chat_lora_pick)) { host.onPickChatLora() },
+            matchWrap(topMargin = 6)
+        )
+        val chatLoraContainer = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        chatCard.addView(chatLoraContainer, matchWrap(topMargin = 6))
+        chatLoraContainer.addView(ui.hintText(getString(R.string.s_chat_lora_scale_label)), matchWrap(topMargin = 2))
+        // Scale input
+        val scaleEdit = EditText(activity).apply {
+            hint = getString(R.string.s_chat_lora_scale_hint)
+            setText(host.chatLoraScale.toString())
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+            textSize = 13f
+            setTextColor(C_TEXT)
+            setHintTextColor(C_SUBTEXT)
+            setBackgroundResource(android.R.drawable.edit_text)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    s?.toString()?.toFloatOrNull()?.takeIf { it > 0f && it <= 4f }?.let { host.onSetChatLoraScale(it) }
+                }
+            })
+        }
+        chatLoraContainer.addView(scaleEdit, matchWrap(topMargin = 4))
+        // Clear solo tiene sentido con un LoRA elegido: vive dentro del contenedor.
+        chatLoraContainer.addView(
+            ui.actionButton(getString(R.string.s_chat_lora_clear)) { host.onClearChatLora() },
+            matchWrap(topMargin = 8)
+        )
+
+        // Guardar referencias
+        chatLoraStatusTv = chatLoraStatus
+        chatLoraBox = chatLoraContainer
+        chatLoraScaleEdit = scaleEdit
+
+        host.onRefreshChatLoraUi()
 
         // Load button sits above the chat params (params are saved per model; selecting/loading the model first is more natural)
         loadButton = ui.actionButton(getString(R.string.s_060)) { host.onToggleLoad() }

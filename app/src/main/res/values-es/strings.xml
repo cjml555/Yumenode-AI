@@ -625,6 +625,20 @@
     <string name="s_emb_toggle">Modo embeddings (para /v1/embeddings)</string>
     <string name="s_emb_hint">Carga el GGUF sin KV cache para poder calcular vectores; el chat irá más lento. Surte efecto al recargar el modelo.</string>
     <string name="s_emb_need_reload">Modo embeddings cambiado: recarga el modelo para aplicarlo.</string>
+    <string name="s_emb_pooling_label">Tipo de pooling</string>
+    <string name="s_emb_pooling_hint">Cómo se agregan los vectores de los tokens en un solo embedding. MEAN = promedio (por defecto), CLS = primer token, LAST = último token.</string>
+    <string name="s_emb_normalize_hint">Salida normalizada: los vectores vuelven con L2 (listos para similitud coseno, compatibles con OpenAI). El binding nativo no expone cómo desactivarlo.</string>
+    <string name="s_chat_lora_label">Adaptador LoRA</string>
+    <string name="s_chat_lora_hint">LoRA .gguf opcional que se aplica al cargar el modelo. Añade un estilo o dominio sin reentrenar.</string>
+    <string name="s_chat_lora_scale_label">Escala del LoRA (alpha)</string>
+    <string name="s_chat_lora_scale_hint">Factor de escala del LoRA (alpha). 1.0 = intensidad completa.</string>
+    <string name="s_chat_lora_pick">Elegir archivo LoRA (.gguf)</string>
+    <string name="s_chat_lora_clear">Quitar LoRA</string>
+    <string name="s_chat_lora_none">Ningún LoRA seleccionado</string>
+    <string name="s_chat_lora_cleared">LoRA quitado: recarga el modelo para aplicarlo.</string>
+    <string name="s_chat_lora_copied">LoRA copiado: recarga el modelo para aplicarlo.</string>
+    <string name="s_chat_lora_not_gguf">Elige un archivo LoRA .gguf</string>
+    <string name="s_chat_lora_copy_failed">No se pudo copiar el LoRA: %1$s</string>
     <string name="s_search_chats">Buscar en el historial…</string>
     <string name="s_no_results">Sin resultados</string>
     <string name="s_a11y_menu">Abrir lista de chats</string>

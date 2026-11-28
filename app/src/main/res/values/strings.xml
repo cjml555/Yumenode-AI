@@ -624,6 +624,20 @@
     <string name="s_emb_toggle">Embeddings mode (for /v1/embeddings)</string>
     <string name="s_emb_hint">Loads the GGUF without KV cache so it can compute vectors; chat gets slower. Applies when you reload the model.</string>
     <string name="s_emb_need_reload">Embeddings mode changed: reload the model to apply it.</string>
+    <string name="s_emb_pooling_label">Pooling type</string>
+    <string name="s_emb_pooling_hint">How to aggregate token vectors into a single embedding. MEAN = average (default), CLS = first token, LAST = last token.</string>
+    <string name="s_emb_normalize_hint">Normalized output: vectors come back L2-normalized (cosine-ready, OpenAI-compatible). The native binding does not expose an off switch.</string>
+    <string name="s_chat_lora_label">LoRA adapter</string>
+    <string name="s_chat_lora_hint">Optional .gguf LoRA to merge at load time. Adds domain/style conditioning without retraining.</string>
+    <string name="s_chat_lora_scale_label">LoRA scale (alpha)</string>
+    <string name="s_chat_lora_scale_hint">Scaling factor for the LoRA (alpha). 1.0 = full strength.</string>
+    <string name="s_chat_lora_pick">Select LoRA file (.gguf)</string>
+    <string name="s_chat_lora_clear">Clear LoRA</string>
+    <string name="s_chat_lora_none">No LoRA selected</string>
+    <string name="s_chat_lora_cleared">LoRA removed: reload the model to apply it.</string>
+    <string name="s_chat_lora_copied">LoRA copied: reload the model to apply it.</string>
+    <string name="s_chat_lora_not_gguf">Pick a .gguf LoRA file</string>
+    <string name="s_chat_lora_copy_failed">Could not copy the LoRA: %1$s</string>
     <string name="s_search_chats">Search chats…</string>
     <string name="s_no_results">No results</string>
     <string name="s_a11y_menu">Open chat list</string>

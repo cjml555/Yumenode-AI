@@ -95,6 +95,17 @@ interface ModelLoadHost {
     /** Preferencias de chat (SharedPreferences "ponko"). */
     fun chatPrefs(): android.content.SharedPreferences
 
+    /** Embeddings pooling type: "mean", "cls", "last". */
+    val chatEmbPooling: String
+
+    /** Embeddings normalize (L2). */
+
+    /** Chat LoRA path (.gguf), or null. */
+    val chatLoraPath: String?
+
+    /** Chat LoRA scale (alpha). */
+    val chatLoraScale: Float
+
     /** Mostrar toast. */
     fun toast(msg: String)
 

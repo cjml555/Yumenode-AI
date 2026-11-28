@@ -19,6 +19,8 @@ internal const val REQ_TAKE_PHOTO = 1006
 // REQ_PICK_CHAT_IMAGE and REQ_PICK_FILE now handled by AttachmentHandler
 internal const val REQ_PICK_MMPROJ = 1008
 internal const val REQ_PERM_STORAGE = 1009
+// 1010 = AttachmentHandler.REQ_PICK_FILE
+internal const val REQ_PICK_CHAT_LORA = 1011
 /** Android 13+ persistent notification permission (used by the chat API) */
 internal const val REQ_NOTIF = 1020
 
@@ -31,6 +33,11 @@ internal const val MAX_TAG_ROUNDS = 2
 internal const val KEY_CHAT_THINK = "chatThink"
 // ---- modo embeddings (carga el GGUF con setEmbedding; sin KV cache) ----
 internal const val KEY_CHAT_EMBEDDINGS = "chatEmbeddings"
+// ---- embeddings: pooling type (MEAN/CLS/LAST) + normalize ----
+internal const val KEY_CHAT_EMB_POOLING = "chatEmbPooling"
+// ---- LoRA adapter para chat (.gguf) ----
+internal const val KEY_CHAT_LORA_PATH = "chatLoraPath"
+internal const val KEY_CHAT_LORA_SCALE = "chatLoraScale"
 
 // ---- GPU experimental (Vulkan) opt-in + trial crash marker ----
 internal const val KEY_GPU_EXPERIMENTAL = "gpuExperimental"

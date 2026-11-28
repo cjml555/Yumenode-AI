@@ -104,6 +104,8 @@ android {
         }
         release {
             isMinifyEnabled = true
+            // Quita drawables/layouts de librerías que nadie referencia (no hay getIdentifier en el código).
+            isShrinkResources = true
             // ProGuard/R8 para APK final
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -131,6 +133,13 @@ android {
             useLegacyPackaging = true
             // 自编的 libstable-diffusion.so（+ libponko_sd.so / libomp.so）依赖它
             pickFirsts += "**/libc++_shared.so"
+        }
+        resources {
+            // pdfbox-android arrastra BouncyCastle completo; las tablas de los esquemas
+            // post-cuánticos Picnic y SIKE (~8 MB sin comprimir, ~4 MB en el APK) no las
+            // usa pdfbox ni la app. SIKE está además roto criptográficamente desde 2022.
+            excludes += "org/bouncycastle/pqc/crypto/picnic/**"
+            excludes += "org/bouncycastle/pqc/crypto/sike/**"
         }
     }
 

@@ -30,9 +30,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **LoRA de chat**: selector de `.gguf`, escala (alpha), copia a almacenamiento privado
+  (`files/chat_loras/`) y borrado que libera el fichero.
+- **Pooling configurable para `/v1/embeddings`** (MEAN / CLS / LAST). Antes el modo embeddings
+  usaba siempre el pooling por defecto del modelo; ahora se elige y se aplica al recargar.
 - `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
   activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña
   «Modelos libres» → «Descargar modelo» → 4 s → pestaña Chat → 9 s → contar el ANR en logcat.
+
+### Fixed
+- **Códigos de resultado de Activity duplicados**: `REQ_PICK_CHAT_LORA` y `REQ_TAGGER_ONNX`
+  valían ambos `1004`, así que elegir un LoRA de chat entraba por el manejador del tagger ONNX.
+  Ahora cada uno tiene el suyo y hay un test que fija la unicidad.
+- **La tarjeta de LoRA de chat no compilaba y no se podía usar**: el selector de fichero quedaba
+  dentro del contenedor que se oculta cuando no hay LoRA (nunca se podía elegir uno), la escala
+  escribía sobre una `val` de la clase, y el `Spinner` de pooling lanzaba el aviso de «recarga el
+  modelo» al montarse. Se corrige la estructura y la escala se guarda al escribir.
+- **Aviso de normalización engañoso**: el toggle «Normalizar embeddings» no cambiaba nada porque
+  el AAR 6.0.0 (`llama-server` embebido) ya devuelve los vectores L2-normalizados y no expone
+  `embd_normalize`. Se sustituye el checkbox por una nota informativa.
+- **LoRA de chat: copia en el hilo principal** (ANR con adaptadores de cientos de MB) → ahora en
+  `Dispatchers.IO`; el permiso persistible es opcional; se valida la extensión `.gguf`; los avisos
+  pasan a recursos i18n; y si se cambia de adaptador se libera la copia anterior.
+- **Repintado del bloque de razonamiento**: el limitador comparaba con el contador de la respuesta,
+  que solo se actualiza al llegar texto de respuesta, así que durante la fase de pensamiento no
+  frenaba nada y el bloque se reescribía entero en cada token. Ahora usa su propio contador y hay
+  un repintado final forzado para no perder la cola del razonamiento.
+
+### Changed
+- **APK release: 54,1 → 48,9 MB (−5,2 MB)**:
+  - fuera las tablas de los esquemas post-cuánticos de BouncyCastle que arrastra `pdfbox-android`
+    (Picnic y SIKE, ~8 MB sin comprimir / ~4 MB en el APK) y que no usa nadie;
+  - `isShrinkResources` activo (79 recursos de librerías que no referencia nadie);
+  - `about_portrait.png` (876 KB, 1408×768 sin alfa) → WebP q90 (124 KB): −752 KB.
+
+### Verified (dispositivo, Edge 50 Fusion · Qwen2.5-0.5B Q4_K_M)
+- Pooling: `MEAN` → log `pooling_type is [-1], but [1] was specified`; `CLS` → `[2]`; y los vectores
+  cambian de verdad (huellas distintas para el mismo texto) manteniendo norma L2 = 1,000000.
+- `/v1/embeddings`: 3 textos → dim 896, norma L2 = 1,000000. Con la normalización de la app
+  desactivada la norma seguía siendo 1,000000 → confirma que normaliza el backend nativo.
+- LoRA de chat: selección por SAF → copia a `files/chat_loras/fake-lora.gguf`, `chatLoraPath` en
+  preferencias y la tarjeta mostrando nombre + escala + «Quitar LoRA» → «Quitar LoRA» borra el
+  fichero y la preferencia.
+- APK release (R8 + shrink): arranca sin crash y sin `Resources.NotFound`; arranque en frío
+  330–430 ms (el debug tarda 2,2 s, pero no es comparable: ART compila la release y no la debug).
+- Tests: **384, 0 fallos** (9 nuevos: normalización L2, unicidad de request codes, pooling y LoRA
+  en `llamaParams`).
+- `EMBEDDINGS=1 tools/api-smoke.sh http://192.168.0.143:8080` contra el dispositivo: **13 pass ·
+  0 fail** (incluye `/v1/embeddings`).
+- `adb logcat` sin `FATAL`, sin `AndroidRuntime` y sin `ResourceNotFound` tras el release con R8.
+
+### Pending
+- Escribir la escala del LoRA con toques inyectados por `adb` no transfiere el foco al campo (los
+  campos de parámetros del chat sí lo cogen y abren teclado), así que la ruta «teclado → watcher →
+  preferencia» solo está probada por el valor 1.0 que escribe el propio watcher al montar la vista.
+  Falta una comprobación manual con el dedo.
+
 
 ### Fixed (verificado)
 - **ANR con descarga activa — cerrado.** La causa era un `IllegalArgumentException` al levantar

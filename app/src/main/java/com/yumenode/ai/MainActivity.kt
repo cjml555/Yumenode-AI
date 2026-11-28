@@ -15,6 +15,7 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.OpenableColumns
 import android.text.InputType
 import android.view.GestureDetector
 import android.view.Gravity
@@ -1233,7 +1234,34 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
             override fun onSetChatEmbeddings(value: Boolean) {
                 this@MainActivity.prefPutBool(KEY_CHAT_EMBEDDINGS, value)
                 this@MainActivity.toast(getString(R.string.s_emb_need_reload))
+                // Toggle visibility of embeddings extra controls
+                this@MainActivity.modelsPage.embExtraContainer?.visibility =
+                    if (value) View.VISIBLE else View.GONE
             }
+            override val chatEmbPooling: String
+                get() = this@MainActivity.prefStr(KEY_CHAT_EMB_POOLING, "mean")
+            override fun onSetChatEmbPooling(value: String) {
+                this@MainActivity.prefPutStr(KEY_CHAT_EMB_POOLING, value)
+                this@MainActivity.toast(getString(R.string.s_emb_need_reload))
+            }
+            override val chatLoraPath: String?
+                get() = this@MainActivity.chatPrefs().getString(KEY_CHAT_LORA_PATH, null)
+            override val chatLoraScale: Float
+                get() = this@MainActivity.chatPrefs().getFloat(KEY_CHAT_LORA_SCALE, 1.0f)
+            override fun onSetChatLoraScale(value: Float) {
+                this@MainActivity.chatPrefs().edit().putFloat(KEY_CHAT_LORA_SCALE, value).apply()
+            }
+            override fun onPickChatLora() {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    // */*: muchos proveedores no anuncian .gguf como octet-stream y lo ocultarían.
+                    type = "*/*"
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream"))
+                }
+                this@MainActivity.startActivityForResult(intent, REQ_PICK_CHAT_LORA)
+            }
+            override fun onClearChatLora() = this@MainActivity.clearChatLora()
+            override fun onRefreshChatLoraUi() = this@MainActivity.refreshChatLoraUi()
             override fun onPickMmprojFile() { this@MainActivity.visionManager?.pickMmprojFile() }
             override fun onRefreshMmprojUi() { this@MainActivity.visionManager?.refreshMmprojUi() }
             override fun onProgress(pct: Int?) {
@@ -1636,6 +1664,13 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         val n = chatParams.ownerLabel()
         chatParamsOwnerTv?.text =
             if (n == null) getString(R.string.s_319) else getString(R.string.s_318, n)
+
+        // Init embeddings extra controls visibility + chat LoRA UI
+        if (::modelsPage.isInitialized) {
+            modelsPage.embExtraContainer?.visibility =
+                if (prefBool(KEY_CHAT_EMBEDDINGS, false)) View.VISIBLE else View.GONE
+            refreshChatLoraUi()
+        }
     }
 
     /** Reset the current model's params to built-in defaults (context etc. only take effect after reloading the model) */
@@ -1718,10 +1753,76 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
             AttachmentHandler.REQ_PICK_FILE -> attachController.handlePickedFiles(data)
             REQ_PICK_DRAW_MODEL -> handlePickedDrawModel(data)
             REQ_PICK_LORA -> handlePickedLora(data)
+            REQ_PICK_CHAT_LORA -> handlePickedChatLora(data)
             REQ_TAGGER_ONNX -> handlePickedTaggerOnnx(data)
             REQ_TAGGER_CSV -> handlePickedTaggerCsv(data)
         }
     }
+
+    private fun handlePickedChatLora(data: Intent?) {
+        val uri = data?.data ?: return
+        // Copiamos a almacenamiento privado: el permiso persistible es opcional.
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val name = queryDisplayName(uri)?.let { File(it).name }
+        if (name == null || !name.endsWith(".gguf", ignoreCase = true)) {
+            toast(getString(R.string.s_chat_lora_not_gguf))
+            return
+        }
+        scope.launch {
+            val dest = File(File(filesDir, "chat_loras").apply { mkdirs() }, name)
+            // Un LoRA puede pesar cientos de MB: copiar en el hilo principal = ANR.
+            val err = withContext(Dispatchers.IO) {
+                runCatching {
+                    val tmp = File(dest.parentFile, "$name.part")
+                    contentResolver.openInputStream(uri)?.use { ins ->
+                        tmp.outputStream().use { outs -> ins.copyTo(outs) }
+                    } ?: error("openInputStream == null")
+                    if (dest.exists()) dest.delete()
+                    check(tmp.renameTo(dest)) { "rename failed" }
+                }.exceptionOrNull()
+            }
+            if (err != null) {
+                toast(getString(R.string.s_chat_lora_copy_failed, err.message ?: err.javaClass.simpleName))
+                return@launch
+            }
+            // Si había otro LoRA copiado, se libera su espacio.
+            chatLoraPath?.let { old -> if (old != dest.absolutePath) deleteOwnedChatLora(old) }
+            chatPrefs().edit().putString(KEY_CHAT_LORA_PATH, dest.absolutePath).apply()
+            toast(getString(R.string.s_chat_lora_copied))
+            refreshChatLoraUi()
+        }
+    }
+
+    /** Quita el LoRA de chat elegido y borra su copia privada. */
+    private fun clearChatLora() {
+        chatLoraPath?.let { deleteOwnedChatLora(it) }
+        chatPrefs().edit().remove(KEY_CHAT_LORA_PATH).apply()
+        toast(getString(R.string.s_chat_lora_cleared))
+        refreshChatLoraUi()
+    }
+
+    /** Solo borra ficheros dentro de filesDir/chat_loras (nunca rutas ajenas). */
+    private fun deleteOwnedChatLora(path: String) {
+        val f = File(path)
+        if (f.parentFile?.canonicalPath == File(filesDir, "chat_loras").canonicalPath) f.delete()
+    }
+
+    private fun refreshChatLoraUi() {
+        if (!::modelsPage.isInitialized) return
+        val path = chatLoraPath
+        modelsPage.chatLoraStatusTv?.text =
+            if (path != null) File(path).name else getString(R.string.s_chat_lora_none)
+        modelsPage.chatLoraBox?.visibility = if (path != null) View.VISIBLE else View.GONE
+        modelsPage.chatLoraScaleEdit?.setText(chatLoraScale.toString())
+    }
+
+    private fun queryDisplayName(uri: Uri): String? =
+        contentResolver.query(uri, null, null, null, null)?.use { cur ->
+            val idx = cur.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (idx >= 0 && cur.moveToFirst()) cur.getString(idx) else null
+        }
 
     private fun handlePickedDrawModel(data: Intent?) {
         val uri = data?.data ?: return
@@ -2259,6 +2360,19 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
 
     // ================= ModelLoadHost required overrides =================
     override val appCacheDir: File get() = File(getExternalFilesDir(null), "ai")
+
+    override val chatEmbPooling: String
+        get() = chatPrefs().getString(KEY_CHAT_EMB_POOLING, "mean") ?: "mean"
+
+
+    override val chatLoraPath: String?
+        get() {
+            val p = chatPrefs().getString(KEY_CHAT_LORA_PATH, null)
+            return if (p.isNullOrBlank()) null else p
+        }
+
+    override val chatLoraScale: Float
+        get() = chatPrefs().getFloat(KEY_CHAT_LORA_SCALE, 1.0f)
 
     override fun markModelLoaded(path: String) {
         chatParams.markModelLoaded(path)

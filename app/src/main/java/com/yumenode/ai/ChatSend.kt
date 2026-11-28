@@ -136,9 +136,15 @@ import com.yumenode.ai.tagRolesGguf
             }
         }
 
-        fun renderThought() {
+        // Contador propio: antes comparaba con lastRender (que solo actualiza renderAnswer),
+        // así que durante la fase de razonamiento —respuesta aún vacía— el freno nunca
+        // actuaba y el bloque de pensamiento se reescribía entero en cada token.
+        var lastThoughtRender = 0L
+
+        fun renderThought(force: Boolean = false) {
             val now = SystemClock.uptimeMillis()
-            if (now - lastRender < 90) return
+            if (!force && now - lastThoughtRender < 90) return
+            lastThoughtRender = now
             val hadFocus = inputEdit.hasFocus()
             ai.thoughtBody.text = thoughtPrefix + thoughtBuf
             ai.thoughtHeader.text = if (ai.thoughtBody.visibility == View.VISIBLE)
@@ -231,7 +237,7 @@ import com.yumenode.ai.tagRolesGguf
                         chatScrollManager?.scrollToBottom()
                     }
                     splitter.finish()
-                    renderThought()
+                    renderThought(force = true)
                 } else {
                     // Flow emits INCREMENTAL chunks (not snapshots): accumulate.
                     // Reasoning text arrives on channels["thought"], answer text in contents.
@@ -304,7 +310,7 @@ import com.yumenode.ai.tagRolesGguf
                         }
                         chatScrollManager?.scrollToBottom()
                     }
-                    renderThought()
+                    renderThought(force = true)
                 }
                 break
             } catch (e: CancellationException) {

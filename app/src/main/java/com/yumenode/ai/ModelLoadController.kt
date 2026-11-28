@@ -127,6 +127,9 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
             cacheTypeK = KvCacheConfig.type(host.activity),
             cacheTypeV = KvCacheConfig.type(host.activity),
             embeddings = host.prefBool(KEY_CHAT_EMBEDDINGS, false),
+            poolingType = host.chatEmbPooling,
+            loraPath = host.chatLoraPath,
+            loraScale = host.chatLoraScale,
         )
         val m = LlamaModel(params)
         val vok = try { m.supportsVision() } catch (_: Throwable) { false }

@@ -134,6 +134,34 @@ interface ModelsHost {
     /** Activa/desactiva el modo embeddings (surte efecto al recargar el modelo). */
     fun onSetChatEmbeddings(value: Boolean)
 
+    /** Tipo de pooling para embeddings: "mean", "cls", "last". */
+    val chatEmbPooling: String
+
+    /** Cambia el tipo de pooling (surte efecto al recargar el modelo). */
+    fun onSetChatEmbPooling(value: String)
+
+    /** Normalizar embeddings (L2). */
+
+    /** Cambia la normalización de embeddings (surte efecto al recargar el modelo). */
+
+    /** Ruta del LoRA de chat seleccionado (.gguf), o null. */
+    val chatLoraPath: String?
+
+    /** Escala (alpha) del LoRA de chat. */
+    val chatLoraScale: Float
+
+    /** Cambia la escala del LoRA de chat. */
+    fun onSetChatLoraScale(value: Float)
+
+    /** Callback: seleccionar archivo LoRA para chat. */
+    fun onPickChatLora()
+
+    /** Callback: limpiar LoRA de chat. */
+    fun onClearChatLora()
+
+    /** Callback: refrescar UI de LoRA de chat (después de selección o al abrir). */
+    fun onRefreshChatLoraUi()
+
     /** Callback: seleccionar archivo mmproj. */
     fun onPickMmprojFile()
 
