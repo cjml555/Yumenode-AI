@@ -73,6 +73,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `stream: true` con `tools` → chunks de rol, `tool_calls` y `finish_reason`, cuerpo cerrado.
 - `tools/api-smoke.sh` **12/12**; `:app:testFreeDebugUnitTest` **400, 0 fallos**.
 
+### Verified (KV slots, medido en el Edge 50 Fusion · Qwen2.5-0.5B)
+Mismo prompt de 1 329 tokens, reiniciando la app entre las dos medidas:
+
+| | tiempo total | `prompt eval` del motor |
+|---|---|---|
+| con KV restaurado | **1,26 s** | 1 033 ms / **1 token** |
+| sin estado guardado | 16,00 s | 15 842 ms / **1 329 tokens** |
+
+**12,7× más rápido (92 % menos)** al reanudar una conversación: el historial no se vuelve a
+procesar. El slot se escribe al pausar (8,5 MB para esa conversación); un guardado sin
+generación previa produce 36 B, que es un KV vacío y no un fallo.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added
