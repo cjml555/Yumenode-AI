@@ -1109,6 +1109,8 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
             textSize = 11.5f
             setTextColor(C_SUBTEXT)
             setPadding(dp(2), dp(4), 0, 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             visibility = View.GONE
         }
         bar.addView(navCrumb, matchWrap())
@@ -1392,10 +1394,14 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
                 text = label
                 textSize = 12f
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
-                setPadding(0, dp(2), 0, 0)
+                setPadding(dp(2), dp(2), dp(2), 0)
                 setTextColor(C_SUBTEXT)
+                // Accesibilidad: que el lector de pantalla anuncie la pestaña activa.
+                isSelected = idx == 0
             }
+            item.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             item.addView(iconView, LinearLayout.LayoutParams(dp(22), dp(22)))
             item.addView(labelTv, matchWrap())
             navIconViews += iconView
@@ -1455,6 +1461,11 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
     }
 
     override fun onBackPressed() {
+        // El cajón de conversaciones se cierra antes de navegar: era lo que se espera al pulsar atrás.
+        if (drawerOpen) {
+            closeDrawer()
+            return
+        }
         if (popScreen()) return
         @Suppress("DEPRECATION")
         super.onBackPressed()
@@ -1490,12 +1501,15 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
             when (root) {
                 "models" if !subiendo -> navActions.addView(
                     ui.smallButton(getString(R.string.s_nav_browse)) { pushScreen("download") }
+                        .apply { minHeight = dp(48); gravity = Gravity.CENTER }
                 )
                 "draw" if !subiendo -> navActions.addView(
                     ui.smallButton(getString(R.string.s_nav_gallery)) { pushScreen("gallery") }
+                        .apply { minHeight = dp(48); gravity = Gravity.CENTER }
                 )
                 "settings" if !subiendo -> navActions.addView(
                     ui.smallButton(getString(R.string.s_nav_server)) { pushScreen("server") }
+                        .apply { minHeight = dp(48); gravity = Gravity.CENTER }
                 )
             }
             navActions.visibility = if (navActions.childCount > 0) View.VISIBLE else View.GONE
@@ -1504,7 +1518,10 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         for (i in navIconViews.indices) {
             val c = if (i == rootIdx) C_PRIMARY else C_SUBTEXT
             navIconViews[i].setColorFilter(c)
-            navLabels.getOrNull(i)?.setTextColor(c)
+            navLabels.getOrNull(i)?.let {
+                it.setTextColor(c)
+                it.isSelected = (i == rootIdx)
+            }
         }
         // Refrescos al entrar: los de siempre, pero solo de la pantalla que se muestra.
         when (key) {

@@ -117,6 +117,21 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
 - Chat por interfaz: mensaje enviado desde la barra de entrada y respuesta renderizada.
 - Ciclo completo por las cuatro pestañas sin `FATAL` en logcat.
 
+### Fixed (pulido del rework)
+- **«Atrás» con el cajón de conversaciones abierto** lo cierra en vez de navegar o salir: era la
+  acción esperada y antes se saltaba el cajón.
+- **Fuente grande**: las etiquetas de la barra inferior y el rastro se recortan con puntos suspensivos
+  en vez de cortarse a mitad de palabra (`font_scale` 1.3 verificado), y los botones de raíz
+  («Buscar modelos», «Galería», «Servidor local») tienen 48 dp de alto.
+- **Accesibilidad**: la pestaña activa se marca como `selected` para que el lector de pantalla la
+  anuncie, y cada elemento de la barra se declara importante para accesibilidad.
+
+### Verified (pulido)
+- `font_scale` 1.3: cuatro etiquetas completas, rastro «Ajustes › Servidor local» entero y controles
+  dentro de su tarjeta. Objetivos táctiles medidos: **98×53 dp** por pestaña.
+- Con el cajón abierto, «atrás» lo cierra y la app sigue donde estaba.
+- Escala del teléfono restaurada a 1.0 tras la prueba.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added
