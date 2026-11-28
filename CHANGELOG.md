@@ -7,24 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **KV persistente por conversación (slots).** El estado del KV se guarda en `files/slots/` al
-  pasar la app a segundo plano o al cambiar de conversación, y se restaura la primera vez que se
-  usa esa conversación con el modelo cargado. Medido en dispositivo con una conversación de 1030
-  tokens: primer turno tras reiniciar en **43,9 ms y 1 token procesado**, frente a **11.630 ms y
-  1030 tokens** sin estado (control con el fichero borrado). El estado lleva en el nombre modelo +
-  `versionCode` (el formato depende de `LLAMA_STATE_SEQ_VERSION`): los de otra versión u otro
-  modelo se descartan, y el de una conversación borrada se elimina.
-
-- **`usage` real en la API**: `prompt_tokens`/`completion_tokens` se cuentan con el tokenizador
-  del modelo (`handleTokenize`), con el prompt **ya renderizado por la plantilla**, en lugar de
-  `caracteres / 4`. Medido en dispositivo: un prompt de 129 caracteres en chino son **89 tokens**
-  (la heurística decía 32) y `completion_tokens` de `"OK"` es 1. Si el modelo es LiteRT no hay
-  tokenizador y se mantiene la heurística.
-- **`GET /metrics`**: expone los contadores del motor embebido (`n_prompt_tokens_processed`,
-  `t_prompt_processing` en ms, `n_tokens_predicted`, slots con su `n_ctx`, y
-  `n_prompt_tokens_cached_total`). Con eso se mide de verdad la reutilización de prefijo:
-  en una prueba con prompt de 717 tokens, la segunda pasada sirvió **716 desde caché**.
-
 - `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
   activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña
   «Modelos libres» → «Descargar modelo» → 4 s → pestaña Chat → 9 s → contar el ANR en logcat.
@@ -38,6 +20,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   builds anteriores al arreglo (v1.4.15, v1.4.16, v1.4.17) y **0/3** en un build fresco del árbol
   arreglado, con descargas reales de 14–16 MB. En el APK:
   `aapt2 dump xmltree --file AndroidManifest.xml | grep foregroundServiceType` → `0x00000001`.
+
+## [1.4.21] - 2026-11-28
+
+### Added
+- **`usage` real en la API**: `prompt_tokens`/`completion_tokens` se cuentan con el tokenizador
+  del modelo (`handleTokenize`), con el prompt **ya renderizado por la plantilla**, en lugar de
+  `caracteres / 4`. Medido en dispositivo: un prompt de 129 caracteres en chino son **89 tokens**
+  (la heurística decía 32) y `completion_tokens` de `"OK"` es 1. Si el modelo es LiteRT no hay
+  tokenizador y se mantiene la heurística.
+- **`GET /metrics`**: expone los contadores del motor embebido (`n_prompt_tokens_processed`,
+  `t_prompt_processing` en ms, `n_tokens_predicted`, slots con su `n_ctx`, y
+  `n_prompt_tokens_cached_total`). Con eso se mide de verdad la reutilización de prefijo:
+  en una prueba con prompt de 717 tokens, la segunda pasada sirvió **716 desde caché**.
+- **KV persistente por conversación (slots).** El estado del KV se guarda en `files/slots/` al
+  pasar la app a segundo plano o al cambiar de conversación, y se restaura la primera vez que se
+  usa esa conversación con el modelo cargado. Medido en dispositivo con una conversación de 1030
+  tokens: primer turno tras reiniciar en **43,9 ms y 1 token procesado**, frente a **11.630 ms y
+  1030 tokens** sin estado (control con el fichero borrado). El estado lleva en el nombre modelo +
+  `versionCode` (el formato depende de `LLAMA_STATE_SEQ_VERSION`): los de otra versión u otro
+  modelo se descartan, y el de una conversación borrada se elimina.
+
+### Verified (dispositivo, Edge 50 Fusion · Qwen2.5-0.5B Q4_K_M)
+- `usage`: prompt de 129 caracteres en chino → **89 tokens** (la heurística decía 32);
+  `completion_tokens` de `"OK"` → 1; cifras idénticas al repetir la petición.
+- Reutilización de prefijo medida en `/metrics`: prompt de 717 tokens → la segunda pasada sirvió
+  **716 desde caché**.
+- Slots: conversación de 1030 tokens → primer turno tras reiniciar en **43,9 ms y 1 token
+  procesado**, frente a **11.630 ms y 1030 tokens** con el fichero de estado borrado (control).
+- `:app:testFreeDebugUnitTest` **394, 0 fallos** (6 nuevos de conteo de tokens);
+  `tools/api-smoke.sh` **12/12**.
 
 ## [1.4.20] - 2026-11-28
 
