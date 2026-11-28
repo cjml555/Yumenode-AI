@@ -86,9 +86,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Decodificación restringida de verdad para `response_format` y tool calling.** El schema se
+  envía en `response_format` por el camino chat del binding (`streamChatCompletion`), que sí lo
+  aplica; con eso el modelo no puede salirse del JSON: verificado en dispositivo con `enum`
+  (devuelve solo un valor permitido), `pattern` (`^ZZZQ[0-9]{3}$` → `ZZZQ295`) y
+  `minimum = maximum = 7` (→ `7`). Antes se generaba texto libre y sólo la instrucción de sistema
+  aproximaba el formato.
+- Si el camino restringido falla, se degrada a texto libre dejando rastro en `ChatCore.constraintError`
+  y en logcat (`YumenodeGrammar`), en vez de degradar en silencio.
+### Verified (dispositivo, Edge 50 Fusion · Qwen2.5-0.5B Q4_K_M)
+Con `response_format` por el camino chat, ya sobre el artefacto final:
+- `enum ["KRAKEN","PULPO"]` → `"KRAKEN"` (antes devolvía `{"capital": "Paris"}`).
+- `pattern "^ZZZQ[0-9]{3}$"` → `{"x": "ZZZQ295"}` (imposible de acertar por casualidad).
+- `minimum = maximum = 7` → `{"x": 7}`.
+- `max_tokens: 4` con schema → `finish_reason = "length"` y JSON cortado (se lee bien el `finish_reason` del camino OAI).
+- Tool calling: pregunta que no necesita la herramienta → responde en texto (`"4"`, sin llamada); pregunta que sí → `finish_reason = "tool_calls"` con `get_weather`.
+- `tools/api-smoke.sh` (12/12) y `:app:testFreeDebugUnitTest` (388, 0 fallos).
+
+Nota: con `json_object` el contrato que se garantiza es «objeto JSON válido», no el contenido; un 0.5B tiende a repetir el schema. No es falta de restricción.
+
 - `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
   activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña
   «Modelos libres» → «Descargar modelo» → 4 s → pestaña Chat → 9 s → contar el ANR en logcat.
+
+### Fixed
+- **`withGrammar(LlamaModel.jsonSchemaToGrammar(...))` no restringía nada**: el constructor de
+  peticiones del binding no lee el campo `grammar`, así que se descartaba sin error (por eso el
+  comentario del código decía que «`generateChat` lo ignora» y aun así se mantenía la llamada).
+  Ahora se pasa el schema por `response_format` en el camino chat y hay tests que fijan qué campo
+  viaja y cuál se ignora.
 
 ### Fixed (verificado)
 - **ANR con descarga activa — cerrado.** La causa era un `IllegalArgumentException` al levantar

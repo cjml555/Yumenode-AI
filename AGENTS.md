@@ -86,8 +86,11 @@ al modelo del teléfono:
 - `GET /health`, `GET /v1/models`, `GET /v1/models/{id}`, `POST /v1/chat/completions`
   (soporta `stream` SSE), `POST /v1/completions` (legacy), `POST /v1/embeddings`
   (solo GGUF y con **Modo embeddings** activado al cargar el modelo: sin KV cache).
-- `response_format` (`json_object` / `json_schema`) se cumple por instrucción de sistema y
-  limpieza de la salida: el binding no aplica gramáticas en `generateChat`.
+- `response_format` (`json_object` / `json_schema`) **sí** es decodificación restringida real:
+  el schema viaja en `response_format` por el camino chat del binding (`streamChatCompletion`) y
+  el servidor embebido lo convierte en gramática. `generateChat` (endpoint `/completion`)
+  **descarta** los campos de chat (`response_format`, `json_schema`, `grammar`) sin avisar, y el
+  campo `grammar` suelto se descarta igual: para restringir hay que usar el camino chat.
 - `429` responde con `Retry-After: 1`; `finish_reason` es `"length"` si se agota `max_tokens`.
 - Smoke test de la API contra el dispositivo: `tools/api-smoke.sh [base-url]`
   (`EMBEDDINGS=1` añade la prueba de embeddings). Sale con código 0 solo si todo pasa.

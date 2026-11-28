@@ -2,6 +2,9 @@
 package com.yumenode.ai
 
 import android.os.Process
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
@@ -181,6 +184,14 @@ object ChatCore {
     var stopReason: String = "stop"
         private set
 
+    /**
+     * Último fallo al pedir decodificación restringida (null si fue bien).
+     * Se expone para que la API pueda avisar en vez de degradar en silencio.
+     */
+    @Volatile
+    var constraintError: String? = null
+        private set
+
     /** true si el backend cargado admite decodificación restringida (GGUF). */
     fun supportsJsonSchema(): Boolean = llama != null
 
@@ -285,6 +296,12 @@ object ChatCore {
             if (i == 0 && sys.isNotEmpty()) text = "$sys\n\n$text"
             msgs.add(LlamaPair(role, text))
         }
+        // Mismo historial en formato OAI: lo necesita el camino chat del binding.
+        val messagesJson = JSONArray().apply {
+            msgs.forEach { m ->
+                put(JSONObject().put("role", m.key).put("content", m.value))
+            }
+        }.toString()
         val params = InferenceParameters.empty()
             .withMessages(null, msgs)
             // cache_prompt + fixed slot: client resends history prefix each round, llama.cpp reuses it, no repeat prefill
@@ -302,16 +319,19 @@ object ChatCore {
         opts.presencePenalty?.let { params.withPresencePenalty(it) }
         if (opts.stop.isNotEmpty()) params.withStopStrings(*opts.stop.toTypedArray())
 
-        // Decodificación restringida: la gramática derivada del JSON Schema hace
-        // que el modelo solo pueda emitir un objeto válido (tool calling).
-        // Decodificación restringida: se pasa el schema por si el binding lo
-        // honra; hoy `generateChat` lo ignora (verificado con un schema
-        // inválido, que se aceptó igual), así que el modo estricto se refuerza
-        // con la instrucción de sistema que añade ApiServer.
+        // Decodificación restringida REAL. El campo que el binding entiende es
+        // `json_schema` (lo convierte el propio motor a GBNF): el constructor de
+        // peticiones nativo no conoce `grammar` y lo descarta sin error, así que
+        // `withGrammar(LlamaModel.jsonSchemaToGrammar(...))` no restringía nada
+        // (verificado en dispositivo: enum/pattern/min-max se salían del schema).
         if (!jsonSchema.isNullOrBlank()) {
-            // El binding trae el conversor nativo schema->GBNF (llama.cpp), que
-            // genera gramaticas validas; escribirlo a mano fallaba en silencio.
-            runCatching { params.withGrammar(LlamaModel.jsonSchemaToGrammar(jsonSchema)) }
+            runCatching { params.withJsonSchema(jsonSchema) }
+                .onFailure {
+                    constraintError = it.message ?: it.javaClass.simpleName
+                    // Si el schema no se puede convertir, la petición sale SIN restricción:
+                    // eso hay que verlo en logcat, no descubrirlo por la calidad de la salida.
+                    Log.w("YumenodeGrammar", "json_schema rechazado: $constraintError\n$jsonSchema")
+                }
         }
 
         val sb = StringBuilder()
@@ -325,6 +345,31 @@ object ChatCore {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
         }
         stopReason = "stop"
+        val constrained = !jsonSchema.isNullOrBlank()
+        if (constrained) {
+            // `generateChat` va por el endpoint /completion, que DESCARTA los campos de chat
+            // (response_format / json_schema / tools) sin avisar. El camino OAI
+            // (`streamChatCompletion`) es el que los aplica: el servidor embebido convierte
+            // el schema en gramática y restringe la decodificación.
+            try {
+                streamChatConstrained(lm, params, splitter, messagesJson, jsonSchema!!)
+            } catch (e: Cancelled) {
+                // El usuario pulsó detener: el stream nativo ya se canceló.
+            } catch (e: Throwable) {
+                // Degradar a texto libre sólo si el camino OAI falla de verdad; se deja rastro.
+                constraintError = e.message ?: e.javaClass.simpleName
+                Log.w("YumenodeGrammar", "camino restringido falló, se sigue sin restricción", e)
+                runUnconstrained(lm, params, splitter)
+            }
+        } else {
+            runUnconstrained(lm, params, splitter)
+        }
+        splitter.finish()
+        return sb.toString()
+    }
+
+    /** Generación normal: texto crudo del endpoint de completion. */
+    private fun runUnconstrained(lm: LlamaModel, params: InferenceParameters, splitter: ReasoningSplitter) {
         val it = lm.generateChat(params).iterator()
         try {
             while (it.hasNext()) {
@@ -340,9 +385,50 @@ object ChatCore {
         } finally {
             runCatching { it.close() }
         }
-        splitter.finish()
-        return sb.toString()
     }
+
+    /**
+     * Generación con decodificación restringida por el JSON Schema de la petición.
+     * Los chunks del camino OAI llegan ya formateados; de cada uno tomamos el delta de
+     * texto y el `finish_reason` final. El contenido de razonamiento (`reasoning_content`)
+     * se ignora a propósito: con gramática el modelo no puede divagar fuera del JSON.
+     */
+    private fun streamChatConstrained(
+        lm: LlamaModel,
+        params: InferenceParameters,
+        splitter: ReasoningSplitter,
+        messagesJson: String,
+        schema: String,
+    ) {
+        var finish: String? = null
+        // El parser del servidor lee `response_format.json_schema.schema`; el campo suelto
+        // `json_schema` también vale, así que se mandan los dos (sin `grammar`, que junto a
+        // `json_schema` hace que la petición se rechace).
+        val responseFormat = runCatching {
+            JSONObject().put("type", "json_schema")
+                .put("json_schema", JSONObject().put("name", "yumenode").put("schema", JSONObject(schema)))
+                .toString()
+        }.getOrNull()
+        val body = params.withMessagesJson(messagesJson)
+            .let { p -> responseFormat?.let { p.withResponseFormat(it) } ?: p }
+        // No se vuelca el cuerpo: lleva el prompt del usuario. Sólo el tamaño del schema.
+        Log.d("YumenodeGrammar", "restricción activa (schema ${schema.length} B)")
+        lm.streamChatCompletion(body) { chunk ->
+            if (cancelFlag) throw Cancelled
+            runCatching {
+                val choice = JSONObject(chunk).optJSONArray("choices")?.optJSONObject(0) ?: return@runCatching
+                val text = choice.optJSONObject("delta")?.optString("content").orEmpty()
+                if (text.isNotEmpty() && text != "null") splitter.feed(text)
+                val fr = choice.optString("finish_reason")
+                if (fr.isNotEmpty() && fr != "null") finish = fr
+            }
+        }
+        if (cancelFlag) return
+        finish?.let { stopReason = if (it == "length") "length" else "stop" }
+    }
+
+    /** Señal interna para cortar el stream nativo cuando el usuario pulsa detener. */
+    private object Cancelled : RuntimeException("cancelado")
 
     // ==================== Two small utilities shared with UI ====================
 
