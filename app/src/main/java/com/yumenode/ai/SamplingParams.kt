@@ -41,7 +41,30 @@ object SamplingParams {
                 ?.let { it.coerceIn(0.0, 4.0).toFloat() },
             cachePrompt = if (req.has("cache_prompt")) req.optBoolean("cache_prompt") else null,
             nProbs = nProbs(req),
+            typicalP = req.optDoubleOrNull("typical_p")?.let { it.coerceIn(0.0, 1.0).toFloat() },
+            xtcProbability = req.optDoubleOrNull("xtc_probability")?.let { it.coerceIn(0.0, 1.0).toFloat() },
+            xtcThreshold = req.optDoubleOrNull("xtc_threshold")?.let { it.coerceIn(0.0, 1.0).toFloat() },
+            dryMultiplier = req.optDoubleOrNull("dry_multiplier")?.let { it.coerceIn(0.0, 10.0).toFloat() },
+            logitBias = logitBias(req.opt("logit_bias")),
+            topNSigma = req.optDoubleOrNull("top_n_sigma")?.toFloat(),
         )
+    }
+
+    /**
+     * `logit_bias` (estándar OpenAI): objeto {token_id: sesgo}, con sesgo en [-100, 100]. Se valida
+     * aquí y se manda al motor como JSON; una clave que no sea un id numérico se descarta.
+     */
+    fun logitBias(value: Any?): String? {
+        val o = value as? JSONObject ?: return null
+        val clean = JSONObject()
+        for (k in o.keys()) {
+            val id = k.toIntOrNull() ?: continue
+            if (id < 0) continue
+            val v = o.optDouble(k, Double.NaN)
+            if (v.isNaN() || !v.isFinite()) continue
+            clean.put(k, v.coerceIn(-100.0, 100.0))
+        }
+        return if (clean.length() == 0) null else clean.toString()
     }
 
     /** `stop` acepta un string o un array de strings (contrato OpenAI). */

@@ -132,6 +132,24 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
 - Con el cajón abierto, «atrás» lo cierra y la app sigue donde estaba.
 - Escala del teléfono restaurada a 1.0 tras la prueba.
 
+### Added (paridad ampliada de la API)
+- **`logit_bias`** (estándar OpenAI): objeto `{token_id: sesgo}`. Se valida —solo ids numéricos, sesgo
+  recortado a [-100, 100]— y se manda al motor como JSON.
+- **Samplers** que el motor ya traía y no se exponían: `typical_p`, `xtc_probability`,
+  `xtc_threshold`, `dry_multiplier` y `top_n_sigma`, con sus rangos recortados en el servidor.
+  DRY corta las repeticiones de secuencias largas mejor que la penalización clásica.
+
+### Fixed
+- **Estado vacío en Modelos**: cuando no hay ningún modelo importado, la sección desaparecía y no se
+  sabía si fallaba el escaneo o si de verdad no había nada. Ahora dice qué hacer y dónde.
+
+### Verified
+- Los seis parámetros nuevos **llegan a la petición del motor** (comprobado en el JSON que se envía,
+  no solo en el parseo): `typical_p`, `xtc_probability`, `xtc_threshold`, `dry_multiplier`,
+  `top_n_sigma`, `logit_bias`.
+- Estado vacío visible en dispositivo con los `.gguf` apartados, y la lista vuelve al restaurarlos.
+- `tools/api-smoke.sh` **14/14**; tests **410, 0 fallos** (4 nuevos de samplers y sesgos).
+
 ## [1.4.21] - 2026-11-28
 
 ### Added

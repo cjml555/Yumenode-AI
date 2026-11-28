@@ -294,7 +294,15 @@ class DrawModelsController(private val host: DrawModelsHost) : ThemeAliases {
             }
             .sortedByDescending { it.lastModified() }
         if (files.isEmpty()) {
-            savedContainer.visibility = View.GONE
+            // Estado vacío explícito: antes desaparecía la sección y no quedaba claro si fallaba
+            // el escaneo o si de verdad no había nada. Con el aviso se sabe qué hacer.
+            savedContainer.visibility = View.VISIBLE
+            savedContainer.addView(TextView(activity).apply {
+                text = getString(R.string.s_nav_no_models)
+                textSize = 12f
+                setTextColor(C_SUBTEXT)
+                setPadding(0, dp(4), 0, dp(4))
+            }, matchWrap())
             return
         }
         savedContainer.visibility = View.VISIBLE

@@ -152,6 +152,16 @@ object ChatCore {
         val cachePrompt: Boolean? = null,
         /** `n_probs` de llama.cpp: nº de alternativas por token (0/null = sin logprobs). */
         val nProbs: Int? = null,
+        /** Muestreo por entropía ordenada: alternativa suave a top_p. */
+        val typicalP: Float? = null,
+        /** XTC: excluye tokens "aburridos" con probabilidad p (0 = off). */
+        val xtcProbability: Float? = null,
+        val xtcThreshold: Float? = null,
+        /** DRY: penaliza repeticiones de secuencias largas. 0 = off. */
+        val dryMultiplier: Float? = null,
+        /** `logit_bias` de OpenAI tal cual ({"token_id": sesgo}) en JSON. */
+        val logitBias: String? = null,
+        val topNSigma: Float? = null,
     )
 
     suspend fun generate(
@@ -529,6 +539,13 @@ object ChatCore {
         if (opts.stop.isNotEmpty()) params = params.withStopStrings(*opts.stop.toTypedArray())
         // n_probs > 0 → llama.cpp devuelve, por token, el logprob elegido y sus alternativas.
         opts.nProbs?.takeIf { it > 0 }?.let { params = params.withNProbs(it) }
+        // Samplers y sesgos: mismo aviso que arriba, cada withXxx devuelve una copia.
+        opts.typicalP?.let { params = params.withTypicalP(it) }
+        opts.xtcProbability?.let { params = params.withXtcProbability(it) }
+        opts.xtcThreshold?.let { params = params.withXtcThreshold(it) }
+        opts.dryMultiplier?.let { params = params.withDryMultiplier(it) }
+        opts.topNSigma?.let { params = params.withTopNSigma(it) }
+        opts.logitBias?.let { params = params.withLogitBiasJson(it) }
 
         // Decodificación restringida REAL. El campo que el binding entiende es
         // `json_schema` (lo convierte el propio motor a GBNF): el constructor de

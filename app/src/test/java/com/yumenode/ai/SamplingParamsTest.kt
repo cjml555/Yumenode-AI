@@ -4,6 +4,7 @@ package com.yumenode.ai
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,5 +75,50 @@ class SamplingParamsTest {
         val o = SamplingParams.from(null)
         assertNull(o.topP)
         assertTrue(o.stop.isEmpty())
+    }
+
+    // ---- samplers y sesgos (paridad ampliada) ----
+
+    @Test fun samplers_travel_with_their_own_bounds() {
+        val req = JSONObject()
+            .put("typical_p", 1.7)          // fuera de rango -> 1.0
+            .put("xtc_probability", 0.5)
+            .put("xtc_threshold", 0.1)
+            .put("dry_multiplier", 0.8)
+            .put("top_n_sigma", -1.0)
+        val o = SamplingParams.from(req)
+        assertEquals(1.0f, o.typicalP!!, 1e-6f)
+        assertEquals(0.5f, o.xtcProbability!!, 1e-6f)
+        assertEquals(0.1f, o.xtcThreshold!!, 1e-6f)
+        assertEquals(0.8f, o.dryMultiplier!!, 1e-6f)
+        assertEquals(-1.0f, o.topNSigma!!, 1e-6f)
+    }
+
+    @Test fun logit_bias_keeps_only_numeric_token_ids_in_range() {
+        val bias = JSONObject().put("9454", -100.0).put("123", 500.0).put("no-es-id", 1.0)
+        val json = SamplingParams.logitBias(bias)
+        val out = JSONObject(json!!)
+        assertEquals(2, out.length())
+        assertEquals(-100.0, out.getDouble("9454"), 1e-9)
+        assertEquals(100.0, out.getDouble("123"), 1e-9)   // recortado al máximo del estándar
+        assertFalse(out.has("no-es-id"))
+    }
+
+    @Test fun logit_bias_empty_or_absent_is_null() {
+        assertNull(SamplingParams.logitBias(null))
+        assertNull(SamplingParams.logitBias(JSONObject().put("nada", 1.0)))
+    }
+
+    @Test fun the_engine_request_carries_samplers_and_bias() {
+        // Fija que los campos llegan a la petición del motor: se perdieron una vez por descartar
+        // el valor que devuelven los withXxx.
+        val p = net.ladenthin.llama.parameters.InferenceParameters.empty()
+            .withTypicalP(0.9f)
+            .withDryMultiplier(0.8f)
+            .withLogitBiasJson("{\"9454\":-100.0}")
+        val json = p.toJson()
+        assertTrue(json, json.contains("typical_p"))
+        assertTrue(json, json.contains("dry_multiplier"))
+        assertTrue(json, json.contains("logit_bias"))
     }
 }

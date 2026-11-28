@@ -738,4 +738,5 @@
     <string name="s_nav_models">Models</string>
     <string name="s_nav_server">Local server</string>
     <string name="s_nav_server_hint">The OpenAI-compatible server that runs on this phone: state, address, key and start/stop. The chat and drawing models are chosen on the Models page.</string>
+    <string name="s_nav_no_models">No models imported yet. Use «Browse models» above to download one; downloaded files appear here.</string>
 </resources>
