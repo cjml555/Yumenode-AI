@@ -246,6 +246,17 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Changed (LiteRT-LM 0.18.0 → 0.20.0)
+- Dependencia actualizada a **litertlm-android 0.20.0** (compila e instala sin cambios de código).
+  Novedades que nos sirven: **decodificación especulativa** (`SpeculativeDecodingConfig` con
+  `OFF/ON/ADAPTIVE` y `lenience`), **`tool_choice` nativo** (`ToolChoice.Auto/None/Required/
+  ForcedFunction/AllowedTools`), enmascarado de logits acelerado en GPU (JSON restringido más rápido)
+  y modelos de voz (ASR: Qwen3-ASR; TTS: Kokoro, Qwen3-TTS).
+- **El desvío GPU/CPU no se corrige con la 0.20.0**: mismo prompt y `seed=42`, la GPU generó 56
+  tokens (198 caracteres, 16,8 s) y la CPU 112 (389 caracteres, 67,6 s). El texto difiere desde la
+  primera frase, así que es numérica del delegado con int4, no el muestreo. La GPU va 4× más rápida
+  en esa prueba, pero contesta menos.
+
 ### Fixed (LiteRT-LM)
 - **`failed to create engine: invalid argument cache directory`**: el directorio de caché del motor
   apuntaba a `getExternalFilesDir(null)/ai` y **nunca se creaba** (y podía ser `File(null, "ai")` si

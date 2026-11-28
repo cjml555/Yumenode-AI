@@ -491,8 +491,8 @@ object ChatCore {
             flow.collect { msg ->
                 if (cancelFlag) throw InterruptedException("cancelled")
                 // Diagnóstico: con modelos de razonamiento el texto puede no venir en `contents`.
-                if (vistos < 3) {
-                    vistos++
+                vistos++
+                if (vistos <= 3) {
                     android.util.Log.d(
                         "YumenodeLiteRt",
                         "msg#$vistos partes=${msg.contents.contents.size} " +
@@ -523,6 +523,10 @@ object ChatCore {
         } catch (_: Cancelled) {
             // parada pedida por el cliente
         }
+        android.util.Log.i(
+            "YumenodeLiteRt",
+            "fin: trozos=$vistos chars=${sb.length} maxOutput=$maxTokens",
+        )
         return sb.toString()
     }
 

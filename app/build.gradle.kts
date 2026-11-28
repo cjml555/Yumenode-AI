@@ -150,7 +150,7 @@ android {
 
 dependencies {
     // Google LiteRT-LM Android API (loads & runs .litertlm models)
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
     // Coroutines (the streaming sendMessageAsync returns a Flow)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     // GGUF (llama.cpp) local model runtime — full llama.cpp API incl. KV-cache reuse
