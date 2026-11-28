@@ -550,6 +550,17 @@ class ApiServer(
         val wantsLogprobs = (req.opt("logprobs") as? Boolean) == true
         // En streaming los logprobs viajan por token; solo interesan las alternativas si se pidieron.
         val includeTop = req.has("top_logprobs") && !req.isNull("top_logprobs") && req.optInt("top_logprobs", 0) > 0
+        // `n` (varias respuestas): se admite en chat simple y sin streaming. Con herramientas o
+        // schema la respuesta es una; en streaming el estándar pide n flujos y aquí no se finge.
+        val nOpciones = req.optInt("n", 1).coerceIn(1, 4)
+        if (nOpciones > 1 && (stream || (req.optJSONArray("tools")?.length() ?: 0) > 0 ||
+                req.optJSONObject("response_format") != null)
+        ) {
+            respondJson(s, 400, OpenAiApi.error(
+                "n>1 solo se admite en chat simple (sin stream, sin tools y sin response_format).",
+                OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
         val sampling = OpenAiApi.parseSampling(req)
         val temperature = sampling.temperature
         val maxTokens = sampling.maxTokens
@@ -692,10 +703,30 @@ class ApiServer(
                 )
                 respondJson(s, 200, OpenAiApi.chatCompletionToolCalls(id, model, created, calls, usage))
             } else {
-                val lps = tokenLogprobs?.takeIf { it.isNotEmpty() }?.let {
-                    OpenAiApi.chatLogprobs(it, includeTop = req.has("top_logprobs") && !req.isNull("top_logprobs") && req.optInt("top_logprobs", 0) > 0)
+                if (nOpciones > 1) {
+                    // Varias respuestas: la primera ya está; el resto se generan con semillas
+                    // distintas para que no salgan idénticas.
+                    val respuestas = mutableListOf(answer)
+                    val semillaBase = opts.seed ?: (System.nanoTime() and 0x7FFFFFFF).toInt()
+                    for (i in 1 until nOpciones) {
+                        val extra = runCatching {
+                            runBlocking {
+                                ChatCore.generate(
+                                    effectiveMessages, temperature, maxTokens, onDelta = {},
+                                    jsonSchema = null, opts = opts.copy(seed = semillaBase + i),
+                                )
+                            }
+                        }.getOrNull()
+                        if (!extra.isNullOrBlank()) respuestas.add(extra)
+                    }
+                    respondJson(s, 200, OpenAiApi.chatCompletionMany(
+                        id, model, created, respuestas, usage, ChatCore.stopReason))
+                } else {
+                    val lps = tokenLogprobs?.takeIf { it.isNotEmpty() }?.let {
+                        OpenAiApi.chatLogprobs(it, includeTop = req.has("top_logprobs") && !req.isNull("top_logprobs") && req.optInt("top_logprobs", 0) > 0)
+                    }
+                    respondJson(s, 200, OpenAiApi.chatCompletion(id, model, created, answer, usage, ChatCore.stopReason, lps))
                 }
-                respondJson(s, 200, OpenAiApi.chatCompletion(id, model, created, answer, usage, ChatCore.stopReason, lps))
             }
             return
         }

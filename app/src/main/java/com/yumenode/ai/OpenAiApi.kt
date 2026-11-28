@@ -319,6 +319,29 @@ object OpenAiApi {
             .put("content", JSONArray().apply { tokens.forEach { put(logprobEntry(it, includeTop)) } })
             .put("refusal", JSONObject.NULL)
 
+    /**
+     * Respuesta de chat con **varias opciones** (`n > 1`): una choice por respuesta, con su índice.
+     * El estándar permite n>1; aquí cada opción es una generación completa.
+     */
+    fun chatCompletionMany(
+        id: String, model: String, created: Long,
+        answers: List<String>,
+        usage: JSONObject,
+        finishReason: String = "stop",
+    ): JSONObject {
+        val choices = JSONArray()
+        answers.forEachIndexed { i, a ->
+            choices.put(JSONObject()
+                .put("index", i)
+                .put("message", JSONObject().put("role", "assistant").put("content", a))
+                .put("finish_reason", finishReason)
+                .put("logprobs", JSONObject.NULL))
+        }
+        return JSONObject()
+            .put("id", id).put("object", "chat.completion").put("created", created).put("model", model)
+            .put("choices", choices).put("usage", usage)
+    }
+
     /** Objeto `logprobs` del endpoint legacy `/v1/completions` (columnas paralelas). */
     fun textLogprobs(tokens: List<net.ladenthin.llama.value.TokenLogprob>, includeTop: Boolean): JSONObject {
         val toks = JSONArray(); val lps = JSONArray(); val top = JSONArray(); val offs = JSONArray()

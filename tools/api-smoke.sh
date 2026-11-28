@@ -240,6 +240,32 @@ else
   bad "logprobs en streaming" "ningún chunk traía choices[0].logprobs.content"
 fi
 
+# n (varias respuestas) en chat simple
+curl -sS -m 300 -X POST "$BASE/v1/chat/completions" -H 'Content-Type: application/json' \
+  -d '{"model":"x","max_tokens":8,"temperature":0.9,"n":3,"messages":[{"role":"user","content":"Di una fruta"}]}' \
+  -o "$TMP/n.out" 2>/dev/null
+if python3 -c "
+import json,sys
+try: d=json.load(open('$TMP/n.out'))
+except Exception: sys.exit(1)
+ch=d.get('choices') or []
+sys.exit(0 if len(ch)==3 and [c['index'] for c in ch]==[0,1,2] else 1)
+"; then
+  ok "n=3 -> tres choices indexadas"
+else
+  bad "n=3" "no devolvió tres choices 0,1,2"
+fi
+
+# n>1 con streaming se rechaza con explicación
+code=$(curl -sS -m 60 -o "$TMP/ns.out" -w '%{http_code}' -X POST "$BASE/v1/chat/completions" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"x","max_tokens":4,"n":2,"stream":true,"messages":[{"role":"user","content":"Di hola"}]}' 2>/dev/null)
+if [ "$code" = "400" ] && grep -q "n>1 solo" "$TMP/ns.out"; then
+  ok "n>1 + stream -> 400 explicativo"
+else
+  bad "n>1 + stream" "esperaba 400 explicativo, vi $code"
+fi
+
 # ---------------------------------------------------------------- resumen
 printf '\n\033[1m%d pass · %d fail\033[0m\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

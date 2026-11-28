@@ -179,6 +179,16 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   alternativas, y **la concatenación de tokens iguala el texto emitido** carácter a carácter.
 - `tools/api-smoke.sh` **14/14** con el caso nuevo; tests **417, 0 fallos**.
 
+### Added (`n` = varias respuestas)
+- **`n` en `/v1/chat/completions`**: hasta 4 respuestas en una sola llamada, cada una con su índice y
+  generada con semilla distinta (si no, saldrían idénticas). Solo en chat simple: con herramientas,
+  `response_format` o `stream` se responde **400 con explicación** en vez de ignorar el parámetro en
+  silencio —que es lo que hacía antes.
+
+### Verified
+- `n=3` → tres `choices` con índices 0, 1, 2 y textos distintos; `n=2` con `stream` → 400 con motivo.
+- `tools/api-smoke.sh` **16/16** (dos casos nuevos); tests **417, 0 fallos**.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added
