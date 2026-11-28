@@ -108,6 +108,15 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   está a un barrido de distancia.
 - La pantalla se construye **la primera vez que se abre** (no al arrancar) y se refresca al mostrarse.
 
+### Verified (rework de navegación, dispositivo)
+- Cuatro pestañas con iconos vectoriales; «Buscar modelos» → «Modelos › Modelos libres»; «Galería» →
+  «Dibujar › Galería»; «Servidor local» → «Ajustes › Servidor local». «Atrás» cierra la
+  sub-pantalla, si no vuelve a Chat y solo entonces sale.
+- **`tools/api-smoke.sh` 14/14** con el modelo cargado (`qwen2.5-0.5b`): chat, streaming, tools,
+  `response_format`, logprobs, 429. Sin regresiones tras mover el servidor a Ajustes.
+- Chat por interfaz: mensaje enviado desde la barra de entrada y respuesta renderizada.
+- Ciclo completo por las cuatro pestañas sin `FATAL` en logcat.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added
