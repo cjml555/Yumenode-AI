@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Rework de navegación — Yumenode AI</title>
+<style>
+  :root{
+    --ink:var(--foreground,#1C202A); --dim:var(--muted-foreground,#6B7484);
+    --card:var(--card,#FFFFFF); --line:var(--border,#E2E6EF); --accent:var(--accent,#2F6BFF);
+    /* paleta real de la app (YumenodeTheme) */
+    --app-bg:#F4F6FA; --app-surface:#FFFFFF; --app-text:#1C202A; --app-sub:#7A8394;
+    --app-primary:#2F6BFF; --app-soft:#EDF1FF; --app-line:#E7EAF2; --app-field:#F7F8FB;
+  }
+  /* El conmutador cambia SOLO las pantallas del teléfono; el marco mantiene el color del
+     contenedor (en Hermes, var(--foreground)), así se lee igual en los dos temas. */
+  body[data-theme="dark"]{
+    --app-bg:#020814; --app-surface:#0A0D1A; --app-text:#E8EEFF; --app-sub:#8A95B0;
+    --app-primary:#00F0FF; --app-soft:#0D1733; --app-line:#2E4A8C; --app-field:#0D1733;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;color:var(--ink)}
+  h1{font-size:17px;font-weight:650;margin:0 0 2px}
+  .lead{font-size:12.5px;color:var(--dim);margin:0 0 14px;line-height:1.5;max-width:74ch}
+  .bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .bar .note{font-size:11px;color:var(--dim);margin:0}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;font-size:12px}
+  .seg button{background:none;border:0;color:var(--dim);padding:6px 14px;cursor:pointer;font:inherit}
+  .seg button[aria-pressed="true"]{background:var(--accent);color:#fff}
+  [data-theme="dark"] .seg button[aria-pressed="true"]{color:#001018}
+  .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:22px}
+  .opt h2{font-size:13.5px;margin:0 0 3px;font-weight:640}
+  .opt .why{font-size:11.5px;color:var(--dim);margin:0 0 10px;line-height:1.45}
+  /* ---- teléfono ---- */
+  .phone{width:100%;max-width:290px;border:1px solid var(--line);border-radius:26px;padding:7px;
+         background:var(--card);margin:0 auto 10px}
+  .screen{border-radius:20px;overflow:hidden;background:var(--app-bg);color:var(--app-text);
+          display:flex;flex-direction:column;height:392px}
+  .sb{height:16px;background:var(--app-primary);opacity:.9}
+  .top{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--app-surface);
+       border-bottom:1px solid var(--app-line);font-size:11.5px;font-weight:600}
+  .top .grow{flex:1}
+  .pill{font-size:9px;color:var(--app-sub);font-weight:500}
+  .crumb{font-size:9.5px;color:var(--app-sub);padding:6px 10px;background:var(--app-surface);
+         border-bottom:1px solid var(--app-line)}
+  .body{flex:1;overflow:hidden;padding:10px;display:flex;flex-direction:column;gap:7px}
+  .bub{max-width:82%;font-size:10.5px;line-height:1.4;padding:7px 9px;border-radius:11px;
+       background:var(--app-surface);border:1px solid var(--app-line)}
+  .bub.me{align-self:flex-end;background:var(--app-soft);border-color:transparent}
+  .inp{margin:6px 8px;height:26px;border-radius:14px;background:var(--app-field);
+       border:1px solid var(--app-line);display:flex;align-items:center;padding:0 9px;
+       font-size:9.5px;color:var(--app-sub)}
+  .nav{display:flex;background:var(--app-surface);border-top:1px solid var(--app-line)}
+  .nav div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+           gap:2px;padding:6px 0 7px;color:var(--app-sub);font-size:8px;text-align:center}
+  .nav div.on{color:var(--app-primary);font-weight:650}
+  .nav svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;
+           stroke-linecap:round;stroke-linejoin:round}
+  .nav .lbl{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 1px}
+  /* ---- lista de modelos ---- */
+  .card{background:var(--app-surface);border:1px solid var(--app-line);border-radius:9px;
+        padding:6px 8px;font-size:10px}
+  /* las tarjetas pintan con la paleta de la app, así que su texto también */
+  .card b{display:block;font-size:10.5px;margin-bottom:1px;color:var(--app-text)}
+  .card span{color:var(--app-sub);font-size:9px}
+  .badge{display:inline-block;font-size:8px;background:var(--app-soft);color:var(--app-primary);
+         border-radius:5px;padding:1px 4px;margin-top:3px;border:1px solid var(--app-line)}
+  .cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:22px;margin-top:22px;
+       padding-top:20px;border-top:1px solid var(--line)}
+  .cmp h3{font-size:12.5px;margin:0 0 2px}
+  .cmp p.q{font-size:11px;color:var(--dim);margin:0 0 8px;line-height:1.45}
+  .list{display:flex;flex-direction:column;gap:5px;border:1px dashed var(--line);border-radius:12px;padding:9px}
+  .warn{font-size:10.5px;color:var(--dim);margin-top:7px}
+  .warn b{color:var(--ink);font-weight:620}
+  footer{margin-top:24px;padding-top:12px;border-top:1px solid var(--line);font-size:11px;color:var(--dim);line-height:1.6}
+  footer b{color:var(--ink);font-weight:620}
+</style>
+</head>
+<body data-theme="light">
+
+<h1>Rework de navegación · dos opciones</h1>
+<p class="lead">Mismos datos, misma paleta de la app. A la izquierda la propuesta que recomiendo; a la
+derecha la profunda. Abajo, el reparto de «Modelos». Las capturas son maquetas: el tamaño y los
+espaciados se dimensionan con la barra real (48 dp de área táctil).</p>
+
+<div class="bar">
+  <div class="seg" role="group" aria-label="Tema de la maqueta">
+    <button id="bLight" aria-pressed="true" onclick="setTheme('light')">Claro</button>
+    <button id="bDark" aria-pressed="false" onclick="setTheme('dark')">Oscuro</button>
+  </div>
+  <p class="note">El tema cambia las pantallas, no el marco.</p>
+</div>
+
+<div class="opts">
+
+  <!-- ============ OPCIÓN A ============ -->
+  <div class="opt">
+    <h2>Opción A · cinco destinos, uno por propósito</h2>
+    <p class="why">Descargas y Servidor dejan de ser destinos y pasan a donde se usan. Cinco etiquetas
+      caben en una línea a 12 sp.</p>
+    <div class="phone"><div class="screen">
+      <div class="sb"></div>
+      <div class="top"><span>☰</span><span class="grow">Yumenode AI</span>
+        <span class="pill">cargado · CPU</span><span>＋</span></div>
+      <div class="body">
+        <div class="bub me">Resume el informe de ayer</div>
+        <div class="bub">Ayer se cerraron 12 incidencias y quedan 3 abiertas…</div>
+        <div class="bub me">Guarda eso en una nota</div>
+      </div>
+      <div class="inp">Escribe un mensaje…</div>
+      <div class="nav">
+        <div class="on"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="lbl">Chat</span></div>
+        <div><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5"/></svg><span class="lbl">Modelos</span></div>
+        <div><svg viewBox="0 0 24 24"><path d="M4 20l6-6 4 3 6-9"/><circle cx="18" cy="8" r="2"/></svg><span class="lbl">Dibujar</span></div>
+        <div><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M5 17l4.5-4 3 2.5L16 11l3 6"/></svg><span class="lbl">Galería</span></div>
+        <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg><span class="lbl">Ajustes</span></div>
+      </div>
+    </div></div>
+    <p class="why" style="margin-bottom:0">«Buscar modelos» vive dentro de Modelos · «Servidor local»
+      dentro de Ajustes · «atrás» vuelve a Chat antes de salir.</p>
+  </div>
+
+  <!-- ============ OPCIÓN B ============ -->
+  <div class="opt">
+    <h2>Opción B · cuatro raíces y subnavegación</h2>
+    <p class="why">Cada raíz tiene pila propia. Se gana el rastro de dónde estás, y se paga en un
+      toque más por lo que ahora era directo.</p>
+    <div class="phone"><div class="screen">
+      <div class="sb"></div>
+      <div class="top"><span>☰</span><span class="grow">Modelos</span><span>＋</span></div>
+      <div class="crumb">Modelos › Buscar modelos</div>
+      <div class="body">
+        <div class="card"><b>Qwen2.5 0.5B</b><span>llama.cpp · cargado</span><span class="badge">en uso</span></div>
+        <div class="card"><b>Gemma 2 2B</b><span>llama.cpp · instalado</span></div>
+        <div class="card"><b>Explorar catálogo</b><span>buscar y descargar</span></div>
+      </div>
+      <div class="nav">
+        <div><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="lbl">Chat</span></div>
+        <div class="on"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5"/></svg><span class="lbl">Modelos</span></div>
+        <div><svg viewBox="0 0 24 24"><path d="M4 20l6-6 4 3 6-9"/><circle cx="18" cy="8" r="2"/></svg><span class="lbl">Dibujar</span></div>
+        <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span class="lbl">Ajustes</span></div>
+      </div>
+    </div></div>
+    <p class="why" style="margin-bottom:0">Galería dentro de Dibujar · Descargas dentro de Modelos ·
+      Servidor dentro de Ajustes. Fragmentos y pila real: más trabajo, más riesgo.</p>
+  </div>
+</div>
+
+<!-- ============ MODELOS ============ -->
+<div class="cmp">
+  <div>
+    <h3>Modelos: hoy</h3>
+    <p class="q">Una sola página con seis bloques apilados. Al entrar se refrescan los cinco
+      listados a la vez, se mire o no lo que hay debajo.</p>
+    <div class="list">
+      <div class="card"><b>Modelo de chat</b><span>cargar · descargar · contexto</span></div>
+      <div class="card"><b>Modelo de dibujo</b><span>difusión · pasos · sampler</span></div>
+      <div class="card"><b>LoRA de chat</b><span>importar · escala</span></div>
+      <div class="card"><b>Embeddings</b><span>pooling · aviso de normalización</span></div>
+      <div class="card"><b>Etiquetador</b><span>ONNX · importar</span></div>
+      <div class="card"><b>Servidor API</b><span>puerto · rol · clave</span></div>
+    </div>
+    <p class="warn"><b>5 refrescos</b> síncronos por entrada, medido en el código.</p>
+  </div>
+  <div>
+    <h3>Modelos: propuesta</h3>
+    <p class="q">Tres bloques que son del modelo, una acción para traer más, y el servidor donde se
+      configura. Cada lista se refresca solo cuando se muestra.</p>
+    <div class="list">
+      <div class="card"><b>Modelo de chat</b><span>cargar · contexto · plantilla</span></div>
+      <div class="card"><b>Modelo de dibujo</b><span>difusión · pasos · sampler</span></div>
+      <div class="card"><b>LoRA de chat</b><span>importar · escala</span></div>
+      <div class="card"><b>Buscar modelos</b><span>catálogo y descargas</span><span class="badge">antes era pestaña</span></div>
+    </div>
+    <p class="warn" style="margin-top:10px">Ajustes → <b>Servidor local</b>: puerto, rol, estado y
+      clientes. Embeddings y etiquetador quedan como herramientas dentro de Modelos.</p>
+  </div>
+</div>
+
+<footer>
+  <b>Lo que no se ve en la maqueta:</b> iconos vectoriales en lugar de emoji (hoy son emoji en un
+  <code>TextView</code>, y cambian según el fabricante); área táctil mínima de 48 dp con
+  <code>ripple</code>; estado <code>selected</code> anunciado a accesibilidad; «atrás» con destino
+  predecible (hoy no existe: desde Ajustes cierra la app); y creación perezosa de páginas, porque
+  ahora se construyen las seis al arrancar.
+</footer>
+
+<script>
+function setTheme(t){
+  document.body.dataset.theme = t;
+  bLight.setAttribute('aria-pressed', t==='light');
+  bDark.setAttribute('aria-pressed', t==='dark');
+}
+</script>
+</body>
+</html>
