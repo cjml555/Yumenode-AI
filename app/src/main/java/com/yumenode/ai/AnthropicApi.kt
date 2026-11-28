@@ -42,7 +42,7 @@ object AnthropicApi {
             }
             if (texto.isNotEmpty()) out.add(ChatCore.Msg(rol, texto))
         }
-        return out
+        return ToolCalling.fusionarMismoRol(out)
     }
 
     /** Un bloque de contenido de Anthropic → texto plano. */
@@ -55,6 +55,10 @@ object AnthropicApi {
                 "[resultado de la herramienta ${b.optString("tool_use_id")}]\n$cuerpo"
             }
             "image" -> "[imagen omitida: este modelo no admite visión por esta vía]"
+            // El turno del asistente con la llamada no puede quedarse vacío: rompería la
+            // alternancia de roles de la plantilla.
+            "tool_use" -> "[llamada a la herramienta ${b.optString("name")} con argumentos " +
+                "${b.opt("input")?.toString() ?: "{}"}]"
             else -> null
         }
     }
@@ -86,6 +90,18 @@ object AnthropicApi {
             out.add(ToolCalling.Tool(nombre, t.optString("description"), esquema))
         }
         return out
+    }
+
+    /** ¿Algún mensaje trae un `tool_result`? Entonces toca responder con esa información. */
+    fun traeResultadoDeHerramienta(req: JSONObject): Boolean {
+        val arr = req.optJSONArray("messages") ?: return false
+        for (i in 0 until arr.length()) {
+            val contenido = arr.optJSONObject(i)?.opt("content") as? JSONArray ?: continue
+            for (k in 0 until contenido.length()) {
+                if (contenido.optJSONObject(k)?.optString("type") == "tool_result") return true
+            }
+        }
+        return false
     }
 
     /** ¿El cliente pidió una herramienta obligatoria? */

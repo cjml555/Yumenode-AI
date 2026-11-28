@@ -23,6 +23,15 @@ object ResponsesApi {
             is JSONArray -> {
                 for (i in 0 until entrada.length()) {
                     val e = entrada.optJSONObject(i) ?: continue
+                    // El cliente devuelve el resultado de una herramienta como un ítem suelto.
+                    if (e.optString("type") == "function_call_output") {
+                        out.add(ChatCore.Msg(
+                            "user",
+                            "[resultado de la herramienta ${e.optString("call_id")}]\n" +
+                                textoDeContenido(e.opt("output")).ifEmpty { e.optString("output") },
+                        ))
+                        continue
+                    }
                     val texto = textoDeContenido(e.opt("content"))
                     if (texto.isNotEmpty()) {
                         out.add(ChatCore.Msg(e.optString("role", "user"), texto))
@@ -30,7 +39,7 @@ object ResponsesApi {
                 }
             }
         }
-        return out
+        return ToolCalling.fusionarMismoRol(out)
     }
 
     /** `content` de un mensaje de entrada: texto, bloque o lista. */
@@ -48,6 +57,52 @@ object ResponsesApi {
         else -> ""
     }
 
+    /**
+     * Herramientas de Responses: van **planas** (`{"type":"function","name":…,"parameters":…}`), no
+     * anidadas bajo `function` como en chat completions.
+     */
+    fun parseTools(req: JSONObject): List<ToolCalling.Tool> {
+        val arr = req.optJSONArray("tools") ?: return emptyList()
+        val out = ArrayList<ToolCalling.Tool>()
+        for (i in 0 until arr.length()) {
+            val t = arr.optJSONObject(i) ?: continue
+            if (t.optString("type") != "function") continue
+            val nombre = t.optString("name").ifEmpty { continue }
+            val esquema = t.optJSONObject("parameters")
+                ?: JSONObject().put("type", "object").put("properties", JSONObject())
+            out.add(ToolCalling.Tool(nombre, t.optString("description"), esquema))
+        }
+        return out
+    }
+
+    /** ¿El input trae la vuelta de una herramienta? Entonces toca responder, no volver a llamar. */
+    fun traeResultadoDeHerramienta(req: JSONObject): Boolean {
+        val arr = req.opt("input") as? JSONArray ?: return false
+        for (i in 0 until arr.length()) {
+            if (arr.optJSONObject(i)?.optString("type") == "function_call_output") return true
+        }
+        return false
+    }
+
+    /** `tool_choice: "required"` o `{"type":"function","name":…}`. */
+    fun toolChoiceRequired(req: JSONObject): Boolean = when (val t = req.opt("tool_choice")) {
+        is String -> t == "required"
+        is JSONObject -> t.optString("type") == "function"
+        else -> false
+    }
+
+    fun forcedTool(req: JSONObject): String? = (req.opt("tool_choice") as? JSONObject)
+        ?.optString("name")?.ifEmpty { null }
+
+    /** Un ítem `function_call` de la salida (los argumentos van como **cadena** JSON). */
+    fun functionCallItem(callId: String, nombre: String, argumentos: String, id: String) = JSONObject()
+        .put("type", "function_call")
+        .put("id", id)
+        .put("call_id", callId)
+        .put("name", nombre)
+        .put("arguments", argumentos)
+        .put("status", "completed")
+
     /** Respuesta completa (`status: completed`). */
     fun response(
         id: String,
@@ -56,18 +111,26 @@ object ResponsesApi {
         inputTokens: Int,
         outputTokens: Int,
         creado: Long = System.currentTimeMillis() / 1000,
+        /** (callId, nombre, argumentos JSON) cuando el modelo pidió una herramienta. */
+        llamada: Triple<String, String, String>? = null,
     ): JSONObject {
         val itemId = "msg_" + id.removePrefix("resp_")
         val contenido = JSONArray().put(JSONObject()
             .put("type", "output_text")
             .put("text", texto)
             .put("annotations", JSONArray()))
-        val salida = JSONArray().put(JSONObject()
-            .put("type", "message")
-            .put("id", itemId)
-            .put("status", "completed")
-            .put("role", "assistant")
-            .put("content", contenido))
+        val salida = JSONArray()
+        if (llamada != null) {
+            salida.put(functionCallItem(llamada.first, llamada.second, llamada.third, "fc_" + id.removePrefix("resp_")))
+        }
+        if (texto.isNotEmpty() || llamada == null) {
+            salida.put(JSONObject()
+                .put("type", "message")
+                .put("id", itemId)
+                .put("status", "completed")
+                .put("role", "assistant")
+                .put("content", contenido))
+        }
         return JSONObject()
             .put("id", id)
             .put("object", "response")

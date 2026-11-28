@@ -246,6 +246,22 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (herramientas en Anthropic y Responses)
+- **Tool calling completo** en `/v1/messages` (`tool_use` con `input_schema`) y en `/v1/responses`
+  (`function_call` con los argumentos como cadena JSON y `call_id`), con su vuelta
+  (`tool_result` / `function_call_output`) y streaming (`input_json_delta`,
+  `function_call_arguments.delta`).
+- **Una llamada a una herramienta no declarada ya no se acepta**: en los caminos sin decodificación
+  restringida el modelo puede inventarse el nombre (se vio devolver el `call_id` como nombre).
+- **Con el resultado de una herramienta en la mano se responde sin el sobre**: si se deja puesto, los
+  modelos vuelven a llamar en bucle (medido con gemma-2-2b y el coder 0.5B).
+- **Los turnos se fusionan por rol**: dos mensajes `user` seguidos hacen que llama.cpp no pueda
+  compilar la plantilla de gemma (`loop.index0 % 2`) y la petición fallaba con 500.
+
+### Fixed
+- `/tokenize` añadía tokens especiales por defecto: un modelo con BOS devolvía `<bos>Hola, mundo` al
+  deshacer. Ahora `add_special` es `false`, como en llama-server.
+
 ### Added (Anthropic y Responses)
 - **`POST /v1/messages`** (API de Anthropic): Claude Code y el SDK de Anthropic apuntando al teléfono.
   `system` aparte, contenido por bloques (`text`, `tool_use`, `tool_result`), herramientas con

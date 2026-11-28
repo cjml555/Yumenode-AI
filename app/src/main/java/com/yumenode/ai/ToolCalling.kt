@@ -19,6 +19,33 @@ import org.json.JSONObject
 object ToolCalling {
 
     /**
+     * Une mensajes consecutivos del mismo rol. Las plantillas de chat (gemma entre ellas, con
+     * `loop.index0 % 2`) dan por hecho que los turnos alternan: dos `user` seguidos hacen que
+     * llama.cpp no pueda compilar la plantilla y la petición falla con un 500.
+     */
+    fun fusionarMismoRol(turnos: List<ChatCore.Msg>): List<ChatCore.Msg> {
+        val out = ArrayList<ChatCore.Msg>()
+        for (m in turnos) {
+            if (m.text.isBlank()) continue
+            val ultimo = out.lastOrNull()
+            if (ultimo != null && ultimo.role == m.role) {
+                out[out.size - 1] = ChatCore.Msg(m.role, ultimo.text + "\n" + m.text)
+            } else {
+                out.add(m)
+            }
+        }
+        return out
+    }
+
+    /**
+     * Deja pasar la llamada solo si la herramienta está **declarada**. En los caminos sin
+     * decodificación restringida (LiteRT, Anthropic, Responses) el modelo puede inventarse el nombre
+     * —visto: devolver el `call_id` como nombre— y eso no debe llegar al cliente como tool_call.
+     */
+    fun declarada(call: Call?, tools: List<Tool>): Call? =
+        call?.takeIf { c -> tools.any { it.name == c.name } }
+
+    /**
      * Rescata una llamada que el modelo escribió **como texto** (`{"name": …, "arguments": {…}}`).
      *
      * Los modelos entrenados solo para código (Qwen2.5-Coder y compañía) no han visto herramientas y

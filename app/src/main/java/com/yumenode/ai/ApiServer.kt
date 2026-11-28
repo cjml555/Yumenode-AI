@@ -338,7 +338,9 @@ class ApiServer(
             respondJson(s, 409, OpenAiApi.error("no hay modelo cargado", OpenAiApi.ErrorType.INVALID_REQUEST))
             return
         }
-        val addSpecial = req!!.optBoolean("add_special", true)
+        // Por defecto NO se añaden tokens especiales: con `true`, un modelo con BOS metía `<bos>`
+        // en los ids y la vuelta por /detokenize devolvía "<bos>Hola, mundo" en vez del texto.
+        val addSpecial = req!!.optBoolean("add_special", false)
         val withPieces = req.optBoolean("with_pieces", false)
         val out = runCatching { runBlocking { ChatCore.tokenize(content, addSpecial, withPieces) } }
             .getOrElse { e ->
@@ -844,6 +846,18 @@ class ApiServer(
         val maxTokens = (req.opt("max_output_tokens") as? Number)?.toInt()?.takeIf { it > 0 }
         val temperatura = (req.opt("temperature") as? Number)?.toFloat()
         val opts = ChatCore.GenOptions(topP = (req.opt("top_p") as? Number)?.toFloat())
+        // Herramientas: formato plano (name/parameters), no el anidado de chat completions.
+        // Con la vuelta de una herramienta en el input se responde sin sobre (ver OpenAI).
+        val tools = if (ResponsesApi.traeResultadoDeHerramienta(req)) emptyList()
+            else ResponsesApi.parseTools(req)
+        val forzada = ResponsesApi.forcedTool(req)
+        val efectivos = if (tools.isEmpty()) mensajes else ToolCalling.normalize(mensajes) +
+            ChatCore.Msg(
+                "system",
+                ToolCalling.instructions(
+                    tools, forzada, answerOnly = ResponsesApi.traeResultadoDeHerramienta(req),
+                ),
+            )
         val id = "resp_" + System.nanoTime().toString(36) + (1000..9999).random()
         val modelo = ChatCore.modelName ?: req.optString("model", "")
         val stream = req.optBoolean("stream", false)
@@ -851,17 +865,21 @@ class ApiServer(
         lastRequest = "#$served · responses ${if (stream) "stream" else "once"} · " +
             (mensajes.lastOrNull { it.role == "user" }?.text?.take(40) ?: "")
 
-        val uso = ChatCore.usageOf(mensajes, "")
-        val entrada = uso?.prompt ?: estimateTokens(mensajes.sumOf { it.text.length })
+        val uso = ChatCore.usageOf(efectivos, "")
+        val entrada = uso?.prompt ?: estimateTokens(efectivos.sumOf { it.text.length })
 
         if (!stream) {
-            val texto = runCatching {
-                runBlocking { ChatCore.generate(mensajes, temperatura, maxTokens, onDelta = {}, opts = opts) }
+            val crudo = runCatching {
+                runBlocking { ChatCore.generate(efectivos, temperatura, maxTokens, onDelta = {}, opts = opts) }
             }.getOrElse { e ->
                 return respondJson(s, 500, ResponsesApi.error(e.message ?: e.javaClass.simpleName))
             }
-            val salida = ChatCore.usageOf(mensajes, texto)?.completion ?: estimateTokens(texto.length)
-            respondJson(s, 200, ResponsesApi.response(id, modelo, texto, entrada, salida))
+            val (texto, llamada) = responsesClasificar(crudo, tools)
+            // Con el resultado ya en la mano, un modelo pequeño a veces repite el sobre en vez de
+            // contestar: se reintenta sin herramientas para que use la información.
+            val respuesta = respuestaLlana(texto, llamada, crudo, tools, req, mensajes, temperatura, maxTokens, opts)
+            val salida = ChatCore.usageOf(efectivos, crudo)?.completion ?: estimateTokens(crudo.length)
+            respondJson(s, 200, ResponsesApi.response(id, modelo, respuesta, entrada, salida, llamada = llamada))
             return
         }
 
@@ -895,7 +913,7 @@ class ApiServer(
                 .put("item_id", itemId).put("output_index", 0).put("content_index", 0)
                 .put("part", JSONObject().put("type", "output_text").put("text", "").put("annotations", JSONArray())))
             runBlocking {
-                ChatCore.generate(mensajes, temperatura, maxTokens, onDelta = { trozo ->
+                ChatCore.generate(efectivos, temperatura, maxTokens, onDelta = { trozo ->
                     acumulado.append(trozo)
                     evento("response.output_text.delta", JSONObject()
                         .put("type", "response.output_text.delta")
@@ -903,15 +921,32 @@ class ApiServer(
                         .put("delta", trozo))
                 }, opts = opts)
             }
-            val texto = acumulado.toString()
-            val salida = ChatCore.usageOf(mensajes, texto)?.completion ?: estimateTokens(texto.length)
+            val crudo = acumulado.toString()
+            val (texto, llamada) = responsesClasificar(crudo, tools)
+            val salida = ChatCore.usageOf(efectivos, crudo)?.completion ?: estimateTokens(crudo.length)
             evento("response.output_text.done", JSONObject()
                 .put("type", "response.output_text.done")
                 .put("item_id", itemId).put("output_index", 0).put("content_index", 0)
                 .put("text", texto))
+            // Si el modelo pidió una herramienta, se anuncia como ítem aparte con sus argumentos.
+            if (llamada != null) {
+                val fcId = "fc_" + id.removePrefix("resp_")
+                evento("response.output_item.added", JSONObject()
+                    .put("type", "response.output_item.added")
+                    .put("output_index", 1)
+                    .put("item", ResponsesApi.functionCallItem(llamada.first, llamada.second, "", fcId)))
+                evento("response.function_call_arguments.delta", JSONObject()
+                    .put("type", "response.function_call_arguments.delta")
+                    .put("item_id", fcId).put("output_index", 1)
+                    .put("delta", llamada.third))
+                evento("response.function_call_arguments.done", JSONObject()
+                    .put("type", "response.function_call_arguments.done")
+                    .put("item_id", fcId).put("output_index", 1)
+                    .put("arguments", llamada.third))
+            }
             evento("response.completed", JSONObject()
                 .put("type", "response.completed")
-                .put("response", ResponsesApi.response(id, modelo, texto, entrada, salida)))
+                .put("response", ResponsesApi.response(id, modelo, texto, entrada, salida, llamada = llamada)))
         } catch (e: Throwable) {
             evento("response.failed", JSONObject()
                 .put("type", "response.failed")
@@ -934,10 +969,17 @@ class ApiServer(
         }
         if (ChatCore.busy) return anthropicError(s, 429, "overloaded_error", "el modelo está ocupado")
 
-        val tools = AnthropicApi.parseTools(req)
+        // Con la vuelta de una herramienta ya en el mensaje, se responde sin el sobre (ver OpenAI).
+        val tools = if (AnthropicApi.traeResultadoDeHerramienta(req)) emptyList()
+            else AnthropicApi.parseTools(req)
         val forzada = AnthropicApi.forcedTool(req)
         val efectivos = if (tools.isEmpty()) mensajes else ToolCalling.normalize(mensajes) +
-            ChatCore.Msg("system", ToolCalling.instructions(tools, forzada))
+            ChatCore.Msg(
+                "system",
+                ToolCalling.instructions(
+                    tools, forzada, answerOnly = AnthropicApi.traeResultadoDeHerramienta(req),
+                ),
+            )
         val maxTokens = (req.opt("max_tokens") as? Number)?.toInt()?.takeIf { it > 0 }
         val temperatura = (req.opt("temperature") as? Number)?.toFloat()
         val paradas = req.optJSONArray("stop_sequences")
@@ -960,7 +1002,18 @@ class ApiServer(
             }.getOrElse { e ->
                 return anthropicError(s, 500, "api_error", e.message ?: e.javaClass.simpleName)
             }
-            respondJson(s, 200, anthropicRespuesta(id, modelo, crudo, tools, efectivos, req))
+            val cuerpo = anthropicRespuesta(id, modelo, crudo, tools, efectivos, req)
+            val sinLlamada = (cuerpo.getJSONArray("content").length() == 1) &&
+                cuerpo.getJSONArray("content").getJSONObject(0).optString("type") == "text" &&
+                cuerpo.optString("stop_reason") == "end_turn"
+            if (sinLlamada && tools.isNotEmpty()) {
+                val textoActual = cuerpo.getJSONArray("content").getJSONObject(0).optString("text")
+                if (textoActual.trimStart().startsWith("{\"tool\"")) {
+                    val llano = respuestaLlana(textoActual, null, textoActual, tools, req, mensajes, temperatura, maxTokens, opts)
+                    cuerpo.getJSONArray("content").getJSONObject(0).put("text", llano)
+                }
+            }
+            respondJson(s, 200, cuerpo)
             return
         }
 
@@ -1037,19 +1090,19 @@ class ApiServer(
         val llamadas = ArrayList<Pair<String, Pair<String, String>>>()
         if (tools.isNotEmpty() && !soloClasificar) {
             val parsed = ToolCalling.parseOutput(crudo)
-            val call = parsed.call ?: ToolCalling.salvageCall(crudo, tools)
-                ?.let { ToolCalling.Call(it.name, it.arguments) }
+            val call = (parsed.call ?: ToolCalling.salvageCall(crudo, tools)
+                ?.let { ToolCalling.Call(it.name, it.arguments) }).let { c -> ToolCalling.declarada(c, tools) }
             if (call != null) {
-                texto = parsed.answer.ifEmpty { "" }
+                texto = ""
                 llamadas.add("toolu_" + System.nanoTime().toString(36) to (call.name to call.arguments))
-            } else if (parsed.call == null) {
-                texto = parsed.answer
+            } else {
+                texto = parsed.answer.ifEmpty { crudo }
             }
         } else if (tools.isNotEmpty()) {
             // En streaming solo hace falta saber si hubo llamada (el texto ya se emitió).
             val parsed = ToolCalling.parseOutput(crudo)
-            val call = parsed.call ?: ToolCalling.salvageCall(crudo, tools)
-                ?.let { ToolCalling.Call(it.name, it.arguments) }
+            val call = (parsed.call ?: ToolCalling.salvageCall(crudo, tools)
+                ?.let { ToolCalling.Call(it.name, it.arguments) }).let { c -> ToolCalling.declarada(c, tools) }
             if (call != null) llamadas.add("toolu_" + System.nanoTime().toString(36) to (call.name to call.arguments))
             texto = if (call != null) "" else parsed.answer
         }
@@ -1062,6 +1115,50 @@ class ApiServer(
             else -> "end_turn"
         }
         return AnthropicApi.message(id, modelo, texto, llamadas, motivo, entrada, salida)
+    }
+
+    /**
+     * Si el modelo contestó con el sobre de herramientas en vez de una respuesta (típico de modelos
+     * pequeños cuando ya tienen el resultado), se regenera **una vez sin herramientas**.
+     */
+    private fun respuestaLlana(
+        texto: String,
+        llamada: Triple<String, String, String>?,
+        crudo: String,
+        tools: List<ToolCalling.Tool>,
+        req: JSONObject,
+        sinHerramientas: List<ChatCore.Msg>,
+        temperatura: Float?,
+        maxTokens: Int?,
+        opts: ChatCore.GenOptions,
+    ): String {
+        if (llamada != null || tools.isEmpty()) return texto
+        // El modelo puede devolver el sobre con saltos de línea o sangría: se compara sin espacios.
+        val compacto = crudo.filterNot { it.isWhitespace() }
+        val pareceSobre = compacto.startsWith("{\"tool\"") || compacto.startsWith("{\"answer\"")
+        if (!pareceSobre) return texto
+        val llano = runCatching {
+            runBlocking { ChatCore.generate(sinHerramientas, temperatura, maxTokens, onDelta = {}, opts = opts) }
+        }.getOrNull()
+        return llano?.takeIf { it.isNotBlank() } ?: texto
+    }
+
+    /** Separa texto y llamada de lo que devolvió el motor, para Responses. */
+    private fun responsesClasificar(
+        crudo: String,
+        tools: List<ToolCalling.Tool>,
+    ): Pair<String, Triple<String, String, String>?> {
+        if (tools.isEmpty()) return crudo to null
+        val parsed = ToolCalling.parseOutput(crudo)
+        val call = (parsed.call
+            ?: ToolCalling.salvageCall(crudo, tools)?.let { ToolCalling.Call(it.name, it.arguments) })
+            .let { c -> ToolCalling.declarada(c, tools) }
+        return if (call == null) {
+            // Si el modelo devolvió un `answer` vacío, mejor el texto crudo que una respuesta en blanco.
+            parsed.answer.ifEmpty { crudo } to null
+        } else {
+            "" to Triple("call_" + System.nanoTime().toString(36), call.name, call.arguments)
+        }
     }
 
     private fun anthropicError(s: Socket, code: Int, tipo: String, mensaje: String) =
@@ -1134,13 +1231,15 @@ class ApiServer(
         // se le describe cada tool en un mensaje de sistema y se le obliga a
         // responder un JSON válido (withJsonSchema); luego se traduce a
         // `tool_calls` de OpenAI.
+        // Si el último mensaje es el resultado de una herramienta, toca RESPONDER: se quitan las
+        // herramientas del prompt. Con el sobre puesto, los modelos pequeños vuelven a llamar en
+        // bucle (medido con gemma-2-2b y con el coder 0.5B); sin él contestan con el resultado.
+        val afterToolResult = messages.lastOrNull()?.role == "tool"
         // Las herramientas funcionan en los DOS motores: con GGUF la llamada se restringe con
         // gramática; con LiteRT (sin decodificación restringida) se pide por sobre y se rescata.
-        val tools = if (ToolCalling.toolsAllowed(req)) ToolCalling.parseTools(req) else emptyList()
+        val tools = if (ToolCalling.toolsAllowed(req) && !afterToolResult) ToolCalling.parseTools(req)
+            else emptyList()
         val forcedTool = if (tools.isEmpty()) null else ToolCalling.forcedTool(req)
-        // Si el último mensaje es el resultado de una herramienta, se le pide al
-        // modelo que responda con esa información en vez de volver a llamarla.
-        val afterToolResult = messages.lastOrNull()?.role == "tool"
         val toolSchema = if (tools.isEmpty() || !ChatCore.supportsJsonSchema()) null
             else ToolCalling.responseSchema(tools, forcedTool)
         // response_format solo aplica cuando no hay tools (si hay, manda el schema de tools)
@@ -1223,6 +1322,10 @@ class ApiServer(
                 ToolCalling.salvageCall(raw, tools)?.let { c ->
                     parsed = ToolCalling.Result(ToolCalling.Call(c.name, c.arguments), "")
                 }
+            }
+            // Con herramientas declaradas, una llamada a un nombre inventado no es una llamada.
+            if (tools.isNotEmpty() && parsed?.call != null && parsed.call.let { c -> ToolCalling.declarada(c, tools) } == null) {
+                parsed = ToolCalling.Result(null, raw)
             }
             var finalRaw = raw
             if (toolRequired && parsed?.call == null) {
