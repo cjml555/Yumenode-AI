@@ -31,6 +31,8 @@ internal const val KEY_UI_ABOUT_OPEN = "uiAboutOpen"
 internal const val MAX_TAG_ROUNDS = 2
 // ---- think-mode toggle (global pref, model-independent) ----
 internal const val KEY_CHAT_THINK = "chatThink"
+/** Backend elegido en «Modo de backend» (false = CPU, true = GPU). Se recuerda entre arranques. */
+internal const val KEY_BACKEND_GPU = "chatBackendGpu"
 // ---- modo embeddings (carga el GGUF con setEmbedding; sin KV cache) ----
 internal const val KEY_CHAT_EMBEDDINGS = "chatEmbeddings"
 // ---- embeddings: pooling type (MEAN/CLS/LAST) + normalize ----

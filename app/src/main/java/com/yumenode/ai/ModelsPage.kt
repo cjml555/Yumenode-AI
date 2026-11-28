@@ -124,7 +124,8 @@ class ModelsPage(private val host: ModelsHost) : ThemeAliases {
                 android.R.layout.simple_spinner_dropdown_item,
                 listOf("CPU", "GPU")
             )
-            setSelection(0)
+            // Lo elegido se recuerda: antes cada arranque volvía a CPU aunque hubiera GPU elegida.
+            setSelection(if (host.prefBool(KEY_BACKEND_GPU, false)) 1 else 0)
         }
         row.addView(backendSpinner, wrapWrap(leftMargin = 6))
         backendSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {

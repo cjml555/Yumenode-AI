@@ -1288,7 +1288,12 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
             override fun onRefreshSavedModels() = this@MainActivity.refreshSavedModels()
             override fun onLoadChatParamsIntoUi() = this@MainActivity.loadChatParamsIntoUiInternal()
             override fun onBuildApiBlock(role: ApiServer.Role, extraAfterAddress: List<View>, extraNotes: List<View>): ApiBlockView = this@MainActivity.buildApiBlock(role, extraAfterAddress, extraNotes)
-            override fun onSetDrawUseGpu(value: Boolean) { this@MainActivity.drawPageInternal?.useGpu = value }
+            override fun onSetDrawUseGpu(value: Boolean) {
+                this@MainActivity.drawPageInternal?.useGpu = value
+                prefPutBool(KEY_BACKEND_GPU, value)
+            }
+
+            override fun prefBool(key: String, def: Boolean) = this@MainActivity.prefBool(key, def)
             override val chatEmbeddings: Boolean
                 get() = this@MainActivity.prefBool(KEY_CHAT_EMBEDDINGS, false)
             override fun onSetChatEmbeddings(value: Boolean) {

@@ -246,6 +246,20 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Fixed (backend persistente)
+- **«Modo de backend» se recuerda entre arranques**: antes cada inicio volvía a CPU aunque hubiera GPU
+  elegida, porque la selección vivía solo en el spinner. Ahora se guarda en `chatBackendGpu` y el
+  spinner arranca con lo elegido (verificado reiniciando la app: sigue en GPU).
+
+### Investigado (GPU con modelos grandes)
+- **qwen3-4B en GPU**: genera igual que en CPU (60 tokens en la prueba voraz, el mismo recuento) pero
+  **el sistema mata el proceso** al responder — presión de memoria, con el resto de apps en caché
+  muriendo en el mismo segundo. En CPU el mismo modelo vive con **3,9 GB de PSS** y 1,6 GB de heap
+  nativo; en GPU hace falta memoria para los pesos **y** para los búferes.
+- En **CPU** el 4B va a **6,4 caracteres/s** (200 tokens en 104,7 s) y responde completo.
+- El desvío de longitud visto con 0,6 B **no aparece con 4 B**: ahí GPU y CPU producen el mismo número
+  de tokens. El problema de los modelos pequeños int4 era su sensibilidad a la precisión, no el tamaño.
+
 ### Added (herramientas en LiteRT)
 - **Tool calling con modelos `.litertlm`**: antes se respondía 400. Ahora se describe cada herramienta
   en un mensaje de sistema, se pide la llamada como JSON y se traduce a `tool_calls` (con rescate por
