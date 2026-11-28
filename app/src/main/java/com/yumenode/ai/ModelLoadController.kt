@@ -111,6 +111,40 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
 
     // ── carga GGUF (llama.cpp) ──
 
+    /** Memoria disponible según el sistema (`MemAvailable`, no `MemFree`), o 0 si no se puede leer. */
+    private fun availableMemoryBytes(): Long = runCatching {
+        java.io.File("/proc/meminfo").readLines()
+            .firstOrNull { it.startsWith("MemAvailable:") }
+            ?.let { linea -> linea.filter { it.isDigit() }.toLongOrNull()?.times(1024) }
+    }.getOrNull() ?: 0L
+
+    /**
+     * Decide en qué backend se carga de verdad: si lo pedido no cabe en memoria, se baja a CPU y se
+     * avisa; si no cabe ni en CPU, se cancela. Morir a mitad de la respuesta es peor que un aviso.
+     *
+     * @return el backend con el que cargar, o null si no cabe de ninguna forma
+     */
+    private fun backendConMemoria(path: String, backendName: String, isGguf: Boolean): String? {
+        val bytes = java.io.File(path).length()
+        val libre = availableMemoryBytes()
+        val quiereGpu = ModelLoadDecision.wantsGpu(backendName)
+        if (ModelLoadDecision.fitsInMemory(bytes, libre, isGguf, quiereGpu)) return backendName
+        if (quiereGpu && ModelLoadDecision.fitsInMemory(bytes, libre, isGguf, onGpu = false)) {
+            android.util.Log.w(
+                "YumenodeMem",
+                "no cabe en GPU (${bytes / 1048576} MB, libre ${libre / 1048576} MB): se usa CPU",
+            )
+            host.activity.runOnUiThread { host.toast(host.activity.getString(R.string.s_mem_gpu_fallback)) }
+            return InferencePerfProfile.BACKEND_CPU
+        }
+        android.util.Log.e(
+            "YumenodeMem",
+            "no cabe ni en CPU (${bytes / 1048576} MB, libre ${libre / 1048576} MB)",
+        )
+        host.activity.runOnUiThread { host.toast(host.activity.getString(R.string.s_mem_no_cabe)) }
+        return null
+    }
+
     /**
      * Busca un GGUF «draft» emparejado con el modelo: mismo directorio, nombre con `draft` y **misma
      * familia** (un draft de otra familia no comparte tokenizador y solo añade errores). Si no hay
@@ -128,7 +162,8 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
         return candidato?.absolutePath
     }
 
-    private fun loadGguf(path: String, backendName: String, thinking: Boolean) {
+    private fun loadGguf(path: String, backendNameIn: String, thinking: Boolean) {
+        val backendName = backendConMemoria(path, backendNameIn, isGguf = true) ?: return
         host.enableLlamaLog()
         val cpus = InferConfig.threads(host.activity)
         val gpuWanted = ModelLoadDecision.wantsGpu(backendName)
@@ -192,7 +227,8 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
 
     // ── carga LiteRT (Engine) ──
 
-    private fun loadLiteRt(path: String, backendName: String, thinking: Boolean) {
+    private fun loadLiteRt(path: String, backendNameIn: String, thinking: Boolean) {
+        val backendName = backendConMemoria(path, backendNameIn, isGguf = false) ?: return
         val gpuWanted = ModelLoadDecision.wantsGpu(backendName)
         // Cinturón y tirantes: el motor rechaza la carga si el directorio no existe.
         val cacheDir = host.appCacheDir.apply { mkdirs() }

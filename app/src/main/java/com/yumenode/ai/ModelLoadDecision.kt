@@ -13,4 +13,8 @@ internal object ModelLoadDecision {
     fun shouldWarnGpuFallback(backendName: String, vulkanBuiltIn: Boolean, gpuAllowed: Boolean) =
         InferencePerfProfile.shouldWarnGpuFallback(backendName, vulkanBuiltIn, gpuAllowed)
     fun modelName(path: String) = InferencePerfProfile.modelName(path)
+
+    /** ¿Cabe en memoria con el backend pedido? (ver factores medidos en [InferencePerfProfile]) */
+    fun fitsInMemory(modelBytes: Long, availableBytes: Long, isGguf: Boolean, onGpu: Boolean) =
+        InferencePerfProfile.fitsInMemory(modelBytes, availableBytes, isGguf, onGpu)
 }

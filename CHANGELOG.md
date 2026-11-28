@@ -246,6 +246,15 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (guardián de memoria antes de cargar)
+- Antes de crear el motor se compara el tamaño del modelo con `MemAvailable` y los factores **medidos**
+  en este equipo (`InferencePerfProfile.fitsInMemory`): LiteRT en GPU necesita ~3× el fichero, en CPU
+  ~1,9×, GGUF ~1,3× (usa mmap), más 512 MB de reserva. Si lo pedido no cabe, **baja a CPU con aviso**;
+  si no cabe de ninguna forma, **no carga y lo explica** en vez de morir a mitad de la respuesta.
+- Verificado en el Edge 50 Fusion: con el qwen3-4B y GPU elegida, el log dice
+  `no cabe ni en CPU (2167 MB, libre 3794 MB)` y la app sigue viva; el qwen3-0.6B sigue cargando en
+  GPU sin avisos. 5 tests nuevos (**431 en total**).
+
 ### Fixed (backend persistente)
 - **«Modo de backend» se recuerda entre arranques**: antes cada inicio volvía a CPU aunque hubiera GPU
   elegida, porque la selección vivía solo en el spinner. Ahora se guarda en `chatBackendGpu` y el

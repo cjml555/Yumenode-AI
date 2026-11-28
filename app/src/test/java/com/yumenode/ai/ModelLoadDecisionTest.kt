@@ -89,4 +89,38 @@ class ModelLoadDecisionTest {
 
     @Test fun model_name_of_bare_file() =
         assertEquals("model.gguf", ModelLoadDecision.modelName("model.gguf"))
+
+    // ---- guardián de memoria (factores medidos en el Edge 50 Fusion, 8 GB) ----
+
+    private val GB = 1024L * 1024 * 1024
+
+    @Test
+    fun un_4b_no_cabe_en_gpu_con_4_5_gb_libres() {
+        // Medido: 2,17 GB en GPU mataron el proceso con ~4,5 GB disponibles.
+        assertFalse(ModelLoadDecision.fitsInMemory((2.17 * GB).toLong(), (4.5 * GB).toLong(), isGguf = false, onGpu = true))
+    }
+
+    @Test
+    fun el_mismo_4b_si_cabe_en_cpu() {
+        assertTrue(ModelLoadDecision.fitsInMemory((2.17 * GB).toLong(), (5.0 * GB).toLong(), isGguf = false, onGpu = false))
+    }
+
+    @Test
+    fun gguf_necesita_menos_porque_usa_mmap() {
+        val modelo = (2.17 * GB).toLong()
+        val libre = (3.4 * GB).toLong()
+        assertTrue(ModelLoadDecision.fitsInMemory(modelo, libre, isGguf = true, onGpu = true))
+        assertFalse(ModelLoadDecision.fitsInMemory(modelo, libre, isGguf = false, onGpu = false))
+    }
+
+    @Test
+    fun sin_datos_de_memoria_no_se_bloquea_la_carga() {
+        assertTrue(ModelLoadDecision.fitsInMemory((2.17 * GB).toLong(), 0L, isGguf = false, onGpu = true))
+        assertTrue(ModelLoadDecision.fitsInMemory(0L, (1.0 * GB).toLong(), isGguf = false, onGpu = true))
+    }
+
+    @Test
+    fun un_modelo_pequeno_cabe_siempre() {
+        assertTrue(ModelLoadDecision.fitsInMemory((0.58 * GB).toLong(), (3.0 * GB).toLong(), isGguf = false, onGpu = true))
+    }
 }

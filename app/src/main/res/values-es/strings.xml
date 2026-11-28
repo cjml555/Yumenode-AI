@@ -746,4 +746,6 @@
     <string name="md_043">Qwen2.5 Coder 0.5B, diminuto y rápido: el que cabe en cualquier móvil para probar el autocompletado FIM con /infill.</string>
     <string name="md_044">Qwen2.5 Coder 1.5B: la mejor relación calidad/tamaño para código y /infill en un móvil.</string>
     <string name="md_045">Qwen2.5 Coder 3B: mejor código, más RAM y más lento que el 1.5B; merece la pena para trabajo real.</string>
+    <string name="s_mem_gpu_fallback">El modelo no cabe en la memoria de la GPU: se carga en CPU para que el sistema no cierre la app.</string>
+    <string name="s_mem_no_cabe">No hay memoria libre suficiente para este modelo, ni siquiera en CPU. Cierra apps o usa una cuantización menor.</string>
 </resources>

@@ -21,6 +21,39 @@ internal object InferencePerfProfile {
     /** ¿El archivo es un GGUF (llama.cpp) o un LiteRT-LM (.litertlm)? */
     fun isGguf(path: String): Boolean = path.endsWith(".gguf", ignoreCase = true)
 
+    // ---- Memoria: cuánto ocupa de verdad cada motor, medido en el Edge 50 Fusion ----
+    // LiteRT mete los pesos en memoria además de los búferes del delegado: un 4B de 2,17 GB dejó
+    // 3,9 GB de PSS en CPU y mató el proceso del sistema en GPU. GGUF va por mmap y ocupa menos.
+    // 2,2 no bastó: el 4B (2,17 GB) murió con 4,5 GB libres. Con 3,0 el 4B queda fuera de la GPU en
+    // este equipo y el 0,6B sigue entrando, que es exactamente lo que dice la medida.
+    const val LITERT_GPU_FACTOR = 3.0
+    const val LITERT_CPU_FACTOR = 1.9
+    const val GGUF_FACTOR = 1.3
+
+    /** Margen que se deja libre para el sistema: sin él, el motor entra y el LMK se lleva la app. */
+    const val MEMORY_RESERVE_BYTES = 512L * 1024 * 1024
+
+    /**
+     * ¿Cabe un modelo del tamaño [modelBytes] con [availableBytes] disponibles (`MemAvailable`)?
+     *
+     * Sin datos (0) no se bloquea: es preferible intentar la carga a negarla por no poder leer
+     * `/proc/meminfo`.
+     */
+    fun fitsInMemory(
+        modelBytes: Long,
+        availableBytes: Long,
+        isGguf: Boolean,
+        onGpu: Boolean,
+    ): Boolean {
+        if (modelBytes <= 0L || availableBytes <= 0L) return true
+        val factor = when {
+            isGguf -> GGUF_FACTOR
+            onGpu -> LITERT_GPU_FACTOR
+            else -> LITERT_CPU_FACTOR
+        }
+        return availableBytes >= (modelBytes * factor).toLong() + MEMORY_RESERVE_BYTES
+    }
+
     /** ¿El usuario pidió el backend GPU? */
     fun wantsGpu(backendName: String): Boolean = backendName == BACKEND_GPU
 
