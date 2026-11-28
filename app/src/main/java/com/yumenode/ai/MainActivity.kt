@@ -485,6 +485,27 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
     override var drawSetId: String?
         get() = drawSetIdInternal
         set(v) { drawSetIdInternal = v }
+    /**
+     * Backend guardado para un modelo concreto. Si ese archivo nunca se ha tocado se hereda el
+     * último backend usado, para no perder la elección previa a esta preferencia por modelo.
+     */
+    override fun onAplicarBackendDeModelo(ruta: String) {
+        val gpu = backendGpuDeModelo(ruta)
+        // Se fija en el momento de elegir el modelo: si solo se heredara el último usado, el valor
+        // acabaría cambiando a espaldas del usuario cuando tocara otro modelo.
+        prefPutBool(BackendPrefs.clave(File(ruta).name), gpu)
+        backendSpinner.setSelection(if (gpu) 1 else 0)
+    }
+
+    internal fun backendGpuDeModelo(ruta: String?): Boolean {
+        val prefs = chatPrefs()
+        val propio = ruta?.let { File(it).name }?.let { n ->
+            val clave = BackendPrefs.clave(n)
+            if (prefs.contains(clave)) prefs.getBoolean(clave, false) else null
+        }
+        return BackendPrefs.elegido(propio, prefBool(KEY_BACKEND_GPU, false))
+    }
+
     override var modelPath: String?
         get() = modelPathInternal
         set(v) { modelPathInternal = v }
@@ -1291,7 +1312,14 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
             override fun onSetDrawUseGpu(value: Boolean) {
                 this@MainActivity.drawPageInternal?.useGpu = value
                 prefPutBool(KEY_BACKEND_GPU, value)
+                // Y por modelo: lo elegido para este archivo no se impone a los demás.
+                this@MainActivity.modelPath?.let { ruta ->
+                    prefPutBool(BackendPrefs.clave(File(ruta).name), value)
+                }
             }
+
+            override fun backendGpuActual(): Boolean =
+                this@MainActivity.backendGpuDeModelo(this@MainActivity.modelPath)
 
             override fun prefBool(key: String, def: Boolean) = this@MainActivity.prefBool(key, def)
             override val chatEmbeddings: Boolean

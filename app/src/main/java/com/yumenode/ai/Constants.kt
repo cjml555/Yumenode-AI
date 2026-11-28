@@ -31,8 +31,22 @@ internal const val KEY_UI_ABOUT_OPEN = "uiAboutOpen"
 internal const val MAX_TAG_ROUNDS = 2
 // ---- think-mode toggle (global pref, model-independent) ----
 internal const val KEY_CHAT_THINK = "chatThink"
-/** Backend elegido en «Modo de backend» (false = CPU, true = GPU). Se recuerda entre arranques. */
+/** Backend elegido en «Modo de backend» (false = CPU, true = GPU). Último usado (respaldo). */
 internal const val KEY_BACKEND_GPU = "chatBackendGpu"
+/** Prefijo de la preferencia **por modelo**: `chatBackendGpu:<archivo>`. */
+internal const val KEY_BACKEND_GPU_PREFIX = "chatBackendGpu:"
+
+/**
+ * Backend recordado **por cada archivo de modelo**: elegir GPU para un modelo no debe imponerlo a
+ * los demás. Si un modelo nunca se ha tocado se hereda el último backend usado, para no perder la
+ * elección que había antes de existir esta preferencia.
+ */
+internal object BackendPrefs {
+    fun clave(nombreArchivo: String): String = KEY_BACKEND_GPU_PREFIX + nombreArchivo
+
+    /** `null` = este modelo no tiene preferencia propia. */
+    fun elegido(porModelo: Boolean?, global: Boolean): Boolean = porModelo ?: global
+}
 // ---- modo embeddings (carga el GGUF con setEmbedding; sin KV cache) ----
 internal const val KEY_CHAT_EMBEDDINGS = "chatEmbeddings"
 // ---- embeddings: pooling type (MEAN/CLS/LAST) + normalize ----

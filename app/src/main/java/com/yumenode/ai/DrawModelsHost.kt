@@ -25,6 +25,9 @@ interface DrawModelsHost {
     /** Paleta de colores actual. */
     val palette: YumenodeTheme
 
+    /** Poner el selector de backend en el valor recordado para ese archivo de modelo. */
+    fun onAplicarBackendDeModelo(ruta: String)
+
     /** Mostrar toast. */
     fun toast(msg: String)
 

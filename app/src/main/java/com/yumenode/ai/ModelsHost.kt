@@ -128,6 +128,9 @@ interface ModelsHost {
     /** Callback: actualizar uso de GPU en la página de dibujo. */
     fun onSetDrawUseGpu(value: Boolean)
 
+    /** Backend guardado para el modelo seleccionado ahora mismo (false = CPU). */
+    fun backendGpuActual(): Boolean
+
     /** Preferencia booleana del chat (mismo almacén que el resto de ajustes). */
     fun prefBool(key: String, def: Boolean): Boolean
 

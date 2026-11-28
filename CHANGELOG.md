@@ -246,6 +246,12 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Changed (backend por modelo)
+- **El backend (CPU/GPU) se recuerda por archivo de modelo**, no con un único valor global: elegir
+  GPU para un modelo ya no se lo impone a los demás. Al seleccionar un modelo se fija el valor
+  heredado como propio, así deja de arrastrar el de otros; los modelos sin preferencia heredan el
+  último usado, para no perder la elección anterior a este cambio.
+
 ### Added (herramientas en Anthropic y Responses)
 - **Tool calling completo** en `/v1/messages` (`tool_use` con `input_schema`) y en `/v1/responses`
   (`function_call` con los argumentos como cadena JSON y `call_id`), con su vuelta

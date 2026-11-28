@@ -538,6 +538,8 @@ class DrawModelsController(private val host: DrawModelsHost) : ThemeAliases {
         modelInfoText.text = getString(R.string.v_013, (f.name), (UiHelpers.fmtSize(f.length())))
         setStatus(getString(R.string.s_096), C_WARN)
         refreshSavedModels()
+        // Cada modelo recuerda su backend: al cambiar de archivo, el selector lo refleja.
+        host.onAplicarBackendDeModelo(f.absolutePath)
         // Parameters are saved per model; switching models re-fills that model's settings into input fields
         loadChatParamsIntoUi()
     }
