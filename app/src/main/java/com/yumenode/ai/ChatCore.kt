@@ -383,6 +383,69 @@ object ChatCore {
         return msgs
     }
 
+    /** Turno generado con las herramientas del propio modelo. */
+    data class NativeTurn(val content: String, val calls: List<NativeToolCall>, val finish: String?)
+
+    /**
+     * Generación con herramientas en formato OAI usando la **plantilla del modelo** (requiere
+     * `enableJinja` al cargar). A diferencia del sobre JSON que arma `ToolCalling`, aquí el nombre
+     * y los argumentos los produce el parser de herramientas de llama.cpp.
+     *
+     * Lanza si el backend no soporta herramientas: el llamante decide el respaldo (el sobre).
+     */
+    suspend fun runNativeTools(
+        messagesJson: String,
+        toolsJson: String,
+        toolChoice: String?,
+        temperature: Float?,
+        maxTokens: Int?,
+        opts: GenOptions = GenOptions(),
+    ): NativeTurn = lock.withLock {
+        val lm = llama ?: throw IllegalStateException("No hay modelo GGUF cargado")
+        slotSessionId?.let { restoreSlotFor(it) }
+        var params = InferenceParameters.empty()
+            .withMessagesJson(messagesJson)
+            .withCachePrompt(opts.cachePrompt ?: true)
+            .withSlotId(0)
+            .withNPredict(maxTokens ?: 1024)
+            .withTemperature(temperature ?: 0.7f)
+            .withTopK(opts.topK ?: 40)
+            .withTopP(opts.topP ?: 0.95f)
+            .withRepeatPenalty(opts.repeatPenalty ?: 1.1f)
+            .withSeed(opts.seed ?: (System.nanoTime() and 0x7FFFFFFF).toInt())
+            .withToolsJson(toolsJson)
+        toolChoice?.let { params = params.withToolChoice(it) }
+        opts.minP?.let { params = params.withMinP(it) }
+        opts.frequencyPenalty?.let { params = params.withFrequencyPenalty(it) }
+        opts.presencePenalty?.let { params = params.withPresencePenalty(it) }
+        if (opts.stop.isNotEmpty()) params = params.withStopStrings(*opts.stop.toTypedArray())
+
+        busy = true
+        cancelFlag = false
+        if (gpuPriority) Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
+        stopReason = "stop"
+        val acc = ToolStreamAccumulator()
+        try {
+            withContext(Dispatchers.IO) {
+                lm.streamChatCompletion(params) { chunk ->
+                    if (cancelFlag) throw Cancelled
+                    acc.feed(chunk)
+                }
+            }
+        } catch (_: Cancelled) {
+            // detenido por el usuario: se devuelve lo que haya
+        } finally {
+            busy = false
+        }
+        val calls = acc.calls()
+        stopReason = when {
+            calls.isNotEmpty() -> "tool_calls"
+            acc.finishReason == "length" -> "length"
+            else -> "stop"
+        }
+        NativeTurn(acc.content.toString(), calls, acc.finishReason)
+    }
+
     /** Conteo exacto con el tokenizador del modelo; null si no hay GGUF o el binding falla. */
     fun countTokens(text: String): Int? {
         val lm = llama ?: return null

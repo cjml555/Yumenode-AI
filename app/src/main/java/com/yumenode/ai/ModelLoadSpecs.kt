@@ -47,6 +47,7 @@ internal object ModelLoadSpecs {
         loraPath: String? = null,
         loraScale: Float = 1.0f,
         slotSavePath: String? = null,
+        jinja: Boolean = true,
     ): ModelParameters {
         val params = ModelParameters()
             .setModel(path)
@@ -84,6 +85,9 @@ internal object ModelLoadSpecs {
         }
         // LoRA adapter: merge at load time via addLoraScaledAdapter (path, scale).
         loraPath?.let { if (File(it).isFile) params.addLoraScaledAdapter(it, loraScale) }
+        // Herramientas nativas: el servidor embebido exige el motor de plantillas jinja para
+        // aceptar `tools` (si no, rechaza la petición con "requires --jinja flag").
+        if (jinja) params.enableJinja()
         // Slots: directorio donde guardar/restaurar el estado del KV (reanudar sin re-prefill).
         slotSavePath?.let { params.setSlotSavePath(it) }
         // Multimodal: sin el proyector de visión el gguf no acepta imágenes.

@@ -71,6 +71,16 @@ object ToolCalling {
             "No escribas texto antes ni después, no uses vallas de código y NO copies el " +
             "schema en la respuesta: devuelve datos que lo cumplan.\nSchema:\n" + schema
 
+    /**
+     * `tool_choice` tal como lo espera el motor: `auto`/`none`/`required`, o el objeto
+     * `{"type":"function","function":{"name":…}}` serializado. Null si el cliente no lo manda.
+     */
+    fun nativeToolChoice(req: JSONObject): String? = when (val tc = req.opt("tool_choice")) {
+        is String -> tc.lowercase().takeIf { it in setOf("auto", "none", "required") }
+        is JSONObject -> if (tc.optString("type") == "function") tc.toString() else "auto"
+        else -> null
+    }
+
     /** `tool_choice: "required"`: el cliente exige que se llame a alguna herramienta. */
     fun toolChoiceRequired(req: JSONObject): Boolean =
         (req.opt("tool_choice") as? String)?.equals("required", ignoreCase = true) == true

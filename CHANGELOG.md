@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Tool calling nativo**: las peticiones con `tools` se atienden primero con la plantilla de
+  herramientas del propio modelo (`enableJinja` al cargar + `withToolsJson` por el camino chat),
+  así que el `tool_calls` que recibe el cliente lo produce el parser de llama.cpp —nombre y
+  argumentos reales— en vez del sobre JSON que armaba la app. Verificado con Qwen2.5-0.5B:
+  «¿qué tiempo hace en Toluca?» → `tool_calls` `get_weather({"city":"Toluca"})`; «¿cuánto es
+  2+2?» → texto sin llamada; vuelta con el resultado de la herramienta → respuesta con ese dato;
+  y streaming con `tool_calls` en un chunk. `tools/api-smoke.sh` sigue en 12/12.
+- Red de seguridad: si el nativo no puede (modelo sin plantilla de herramientas o build sin
+  jinja) se cae al sobre JSON de siempre; y si el cliente pide `tool_choice: "required"` y el
+  modelo no llama, se refuerza con el sobre + gramática, porque el servidor embebido no impone
+  «required».
+
+### Fixed
+- **El SSE del camino nativo cerraba sin el chunk terminal** (`0\r\n\r\n`): `curl` lo tolera,
+  pero un cliente HTTP estricto (Python `urllib`) veía el cuerpo truncado
+  (`IncompleteRead`). El camino SSE que ya existía sí lo escribía; el nuevo no.
+
 - `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
   activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña
   «Modelos libres» → «Descargar modelo» → 4 s → pestaña Chat → 9 s → contar el ANR en logcat.

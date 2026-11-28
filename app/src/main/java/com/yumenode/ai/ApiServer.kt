@@ -581,6 +581,35 @@ class ApiServer(
         lastRequest = "#$served ${if (stream) "stream" else "once"}" +
             (if (tools.isNotEmpty()) " · tools(${tools.size})" else "") + " · $preview"
 
+        // ---- Camino nativo: el modelo usa su propia plantilla de herramientas (requiere jinja).
+        // Se intenta primero y, si el backend no puede (modelo sin plantilla de herramientas o
+        // build sin jinja), se sigue con el sobre JSON de siempre en vez de fallar.
+        if (tools.isNotEmpty()) {
+            val nativeTurn = runCatching {
+                runBlocking {
+                    ChatCore.runNativeTools(
+                        messagesJson = req.optJSONArray("messages")?.toString().orEmpty(),
+                        toolsJson = req.optJSONArray("tools")?.toString().orEmpty(),
+                        toolChoice = ToolCalling.nativeToolChoice(req),
+                        temperature = temperature,
+                        maxTokens = maxTokens,
+                        opts = opts,
+                    )
+                }
+            }.getOrNull()
+            val faltaLlamadaObligatoria =
+                ToolCalling.toolChoiceRequired(req) && (nativeTurn?.calls?.isEmpty() != false)
+            if (nativeTurn != null && !faltaLlamadaObligatoria &&
+                (nativeTurn.calls.isNotEmpty() || nativeTurn.content.isNotBlank())
+            ) {
+                lastRequest += " · nativo"
+                respondNative(s, nativeTurn, stream, messages, id, model, created, req)
+                return
+            }
+            // `tool_choice: required` no lo impone el servidor embebido: si el modelo no llamó,
+            // se refuerza con el sobre + gramática (que sí lo fuerza de forma determinista).
+        }
+
         if (!stream) {
             val raw = runCatching {
                 runBlocking { ChatCore.generate(
@@ -720,7 +749,64 @@ class ApiServer(
     /** Rough token estimate (local models have no tokenizer interface, 4 chars ≈ 1 token) — usage field only */
     private fun estimateTokens(chars: Int): Int = TokenEstimator.fromChars(chars)
 
+    /**
+     * Respuesta de una generación con herramientas nativas: `tool_calls` con los nombres y
+     * argumentos que produjo el parser del modelo, o el texto si decidió no llamar a ninguna.
+     */
+    private fun respondNative(
+        s: Socket,
+        turn: ChatCore.NativeTurn,
+        stream: Boolean,
+        messages: List<ChatCore.Msg>,
+        id: String,
+        model: String,
+        created: Long,
+        req: JSONObject,
+    ) {
+        val u = ChatCore.usageOf(messages, turn.content)
+        val promptChars = messages.sumOf { it.text.length }
+        val promptTokens = u?.prompt ?: estimateTokens(promptChars)
+        val completionTokens = u?.completion ?: estimateTokens(turn.content.length)
+        val usage = JSONObject()
+            .put("prompt_tokens", promptTokens)
+            .put("completion_tokens", completionTokens)
+            .put("total_tokens", u?.let { it.prompt + it.completion } ?: estimateTokens(promptChars + turn.content.length))
+        val calls = JSONArray()
+        turn.calls.forEach { c -> calls.put(OpenAiApi.toolCall(c.id, c.name, c.arguments)) }
+        val finish = when {
+            turn.calls.isNotEmpty() -> "tool_calls"
+            turn.finish == "length" -> "length"
+            else -> "stop"
+        }
+        if (!stream) {
+            if (turn.calls.isNotEmpty()) respondJson(s, 200, OpenAiApi.chatCompletionToolCalls(id, model, created, calls, usage))
+            else respondJson(s, 200, OpenAiApi.chatCompletion(id, model, created, turn.content, usage, finish))
+            return
+        }
+        val out = s.getOutputStream()
+        writeHead(out, 200, "text/event-stream")
+        var broke = false
+        fun event(obj: JSONObject) {
+            if (broke) return
+            try { writeChunk(out, OpenAiApi.sseEvent(obj)) } catch (_: Throwable) { broke = true }
+        }
+        try {
+            event(OpenAiApi.chatChunk(id, model, created, "", role = "assistant"))
+            if (turn.content.isNotEmpty()) event(OpenAiApi.chatChunk(id, model, created, turn.content))
+            if (turn.calls.isNotEmpty()) event(OpenAiApi.chatChunkToolCalls(id, model, created, calls))
+            event(OpenAiApi.chatChunkFinish(id, model, created, finish))
+            if (req.optJSONObject("stream_options")?.optBoolean("include_usage") == true) {
+                event(OpenAiApi.chatChunkUsage(id, model, created, promptTokens, promptTokens + completionTokens))
+            }
+            if (!broke) writeChunk(out, OpenAiApi.SSE_DONE)
+        } finally {
+            // Cierre de la codificación chunked: sin esto el cliente ve un cuerpo truncado.
+            runCatching { out.write("0\r\n\r\n".toByteArray()); out.flush() }
+        }
+    }
+
     // ==================== HTTP output ====================
+
 
     private fun respond(
         s: Socket,

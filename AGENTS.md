@@ -106,7 +106,10 @@ al modelo del teléfono:
   (`EMBEDDINGS=1` añade la prueba de embeddings). Sale con código 0 solo si todo pasa.
 - Muestreo por petición: `top_p`, `top_k`, `min_p`, `seed`, `stop`, `frequency_penalty`,
   `presence_penalty`, `repeat_penalty`, `cache_prompt` (parseados en `SamplingParams`).
-- **Tool calling** (`tools` / `tool_choice`, formato OpenAI): solo con backend **GGUF**.
+- **Tool calling** (`tools` / `tool_choice`, formato OpenAI): solo con backend **GGUF**. Se atiende
+  primero con la **plantilla de herramientas del modelo** (el AAR carga con `enableJinja`), y si no
+  puede se usa el sobre JSON + gramática. `tool_choice: "required"` lo impone el sobre: el servidor
+  embebido no lo fuerza por sí solo.
   El modelo recibe la descripción de las herramientas y se le obliga a responder un
   JSON válido (`withJsonSchema`, decodificación restringida), que la app traduce a
   `tool_calls` con `finish_reason: "tool_calls"`. Acepta historial con rol `tool`
