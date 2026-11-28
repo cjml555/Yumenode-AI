@@ -182,6 +182,35 @@ object ModelDownloader {
             supportsThinking = true
         ),
 
+        // ---- Coder (FIM): los únicos que aprovechan /infill de verdad. ----
+        "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf" to ModelInfo(
+            name = "Qwen2.5 Coder 0.5B Instruct Q4_K_M",
+            descriptionRes = R.string.md_043,
+            url = "$HF_MIRROR/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+            sizeBytes = 491_400_064L,
+            format = ModelFormat.GGUF,
+            supportsVision = false,
+            quantType = "Q4_K_M",
+        ),
+        "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf" to ModelInfo(
+            name = "Qwen2.5 Coder 1.5B Instruct Q4_K_M",
+            descriptionRes = R.string.md_044,
+            url = "$HF_MIRROR/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+            sizeBytes = 1_117_320_768L,
+            format = ModelFormat.GGUF,
+            supportsVision = false,
+            quantType = "Q4_K_M",
+        ),
+        "qwen2.5-coder-3b-instruct-q4_k_m.gguf" to ModelInfo(
+            name = "Qwen2.5 Coder 3B Instruct Q4_K_M",
+            descriptionRes = R.string.md_045,
+            url = "$HF_MIRROR/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+            sizeBytes = 2_104_932_800L,
+            format = ModelFormat.GGUF,
+            supportsVision = false,
+            quantType = "Q4_K_M",
+        ),
+
         // ---- Abliterados (sin rechazos aprendidos). URLs y tamaños verificados con HEAD. ----
         "qwen2.5-3b-instruct-abliterated-q4_k_m.gguf" to ModelInfo(
             name = "Qwen2.5 3B Abliterated Q4_K_M",

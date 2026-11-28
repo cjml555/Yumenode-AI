@@ -730,4 +730,7 @@
     <string name="md_040">Qwen2.5 3B（拒绝行为已消融、无审查）。回答直接，请自行判断使用。</string>
     <string name="md_041">轻量无审查的 Qwen3.5 2B（1.2 GB）：可推理，回答不受拒绝限制。</string>
     <string name="md_042">以 Hermes 3 调校并消融的 Llama 3.2 3B：无拒绝，指令跟随良好。</string>
+    <string name="md_043">Qwen2.5 Coder 0.5B，极小且快速：可在任何手机上测试 /infill 的 FIM 自动补全。</string>
+    <string name="md_044">Qwen2.5 Coder 1.5B：手机上代码与 /infill 的质量/体积最佳平衡。</string>
+    <string name="md_045">Qwen2.5 Coder 3B：代码质量更好，但比 1.5B 更占内存、更慢。</string>
 </resources>

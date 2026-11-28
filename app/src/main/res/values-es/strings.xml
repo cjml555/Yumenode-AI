@@ -743,4 +743,7 @@
     <string name="md_040">Qwen2.5 3B con los rechazos ablacionados (sin censura). Respuestas directas; úsalo con criterio.</string>
     <string name="md_041">Qwen3.5 2B ligero y sin censura (1,2 GB): razona y responde sin rechazos.</string>
     <string name="md_042">Llama 3.2 3B afinado como Hermes 3 y ablacionado: sin rechazos, buen seguimiento de instrucciones.</string>
+    <string name="md_043">Qwen2.5 Coder 0.5B, diminuto y rápido: el que cabe en cualquier móvil para probar el autocompletado FIM con /infill.</string>
+    <string name="md_044">Qwen2.5 Coder 1.5B: la mejor relación calidad/tamaño para código y /infill en un móvil.</string>
+    <string name="md_045">Qwen2.5 Coder 3B: mejor código, más RAM y más lento que el 1.5B; merece la pena para trabajo real.</string>
 </resources>
