@@ -46,7 +46,7 @@ class ApiController(private val host: ApiHost) : ThemeAliases {
 
     fun refreshApiUi() {
         // "Chat model: xxx" — tells the user which model this interface serves
-        if (host.modelsInitialized) {
+        if (host.serverInitialized) {
             val name = ChatCore.modelName
             host.chatApiModelTv.text =
                 if (name != null) activity.getString(R.string.s_436, name) else activity.getString(R.string.s_437)
@@ -57,7 +57,7 @@ class ApiController(private val host: ApiHost) : ThemeAliases {
 
     // Drawing side, in addition to generic content, also a "drawing model: xxx" row — handle-level status, unrelated to the service
     fun refreshDrawApiUi() {
-        if (host.modelsInitialized) {
+        if (host.serverInitialized) {
             val name = DrawCore.modelName
             host.drawApiModelTv.text =
                 if (name != null) activity.getString(R.string.s_426, name) else activity.getString(R.string.s_427)

@@ -724,4 +724,6 @@
     <string name="s_nav_browse">浏览模型</string>
     <string name="s_nav_gallery">相册</string>
     <string name="s_nav_models">模型</string>
+    <string name="s_nav_server">本地服务器</string>
+    <string name="s_nav_server_hint">在本机运行的、兼容 OpenAI 的服务器：状态、地址、密钥与启停。聊天与绘图模型在“模型”页选择。</string>
 </resources>

@@ -389,52 +389,10 @@ class ModelsPage(private val host: ModelsHost) : ThemeAliases {
             matchWrap(topMargin = 8)
         )
 
-        // ================= Chat API =================
-        chatApiModelTv = TextView(activity).apply {
-            textSize = 12f
-            setTextColor(C_TEXT)
-            setPadding(0, dp(6), 0, 0)
-        }
-        chatApiBlock = host.onBuildApiBlock(
-            role = ApiServer.Role.CHAT,
-            extraAfterAddress = listOf(chatApiModelTv),
-            extraNotes = emptyList(),
-        )
-        val apiCard = chatApiBlock.card
-
-        chatSubTabModel = ModelsHelpers.modelsSubTab(activity, getString(R.string.s_419))
-        chatSubTabApi = ModelsHelpers.modelsSubTab(activity, getString(R.string.s_420))
-        chatSubTabModel.setOnClickListener { host.onSwitchChatSubPage(0) }
-        chatSubTabApi.setOnClickListener { host.onSwitchChatSubPage(1) }
-        val chatSubBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(pal.surface)
-            setPadding(dp(12), dp(2), dp(12), dp(2))
-        }
-        chatSubBar.addView(
-            chatSubTabModel,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        chatSubBar.addView(
-            chatSubTabApi,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
-
+        // El servidor ya no vive aquí: se configura en Ajustes → Servidor local.
         chatModelPane = ModelsHelpers.modelsPane(activity, chatCard)
-        chatApiPane = ModelsHelpers.modelsPane(activity, apiCard)
-        val chatPane = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        // Spacing from the row above
-        chatPane.addView(chatSubBar, matchWrap(topMargin = 12))
-        chatPane.addView(
-            chatModelPane,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
-        chatPane.addView(
-            chatApiPane,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
+        val chatPane = chatModelPane
 
-        host.onRefreshApiUi()
         host.onLoadChatParamsIntoUi()
 
         // ================= Drawing model =================
@@ -571,50 +529,10 @@ class ModelsPage(private val host: ModelsHost) : ThemeAliases {
             matchWrap(topMargin = 10)
         )
 
-        // ---- Drawing API ----
-        drawApiModelTv = TextView(activity).apply {
-            textSize = 12f
-            setTextColor(C_TEXT)
-            setPadding(0, dp(6), 0, 0)
-        }
-        drawApiBlock = host.onBuildApiBlock(
-            role = ApiServer.Role.DRAW,
-            extraAfterAddress = listOf(drawApiModelTv),
-            extraNotes = listOf(ui.hintText(getString(R.string.s_425))),
-        )
-        val drawApiCard = drawApiBlock.card
-
-        drawSubTabModel = ModelsHelpers.modelsSubTab(activity, getString(R.string.s_419))
-        drawSubTabApi = ModelsHelpers.modelsSubTab(activity, getString(R.string.s_420))
-        drawSubTabModel.setOnClickListener { host.onSwitchDrawSubPage(0) }
-        drawSubTabApi.setOnClickListener { host.onSwitchDrawSubPage(1) }
-        val drawSubBar = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(pal.surface)
-            setPadding(dp(12), dp(2), dp(12), dp(2))
-        }
-        drawSubBar.addView(
-            drawSubTabModel,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
-        drawSubBar.addView(
-            drawSubTabApi,
-            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        )
-
+        // El servidor de dibujo también se configura en Ajustes → Servidor local.
         drawModelPane = ModelsHelpers.modelsPane(activity, drawCard)
-        drawApiPane = ModelsHelpers.modelsPane(activity, drawApiCard)
-        val drawPane = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        drawPane.addView(drawSubBar, matchWrap(topMargin = 12))
-        drawPane.addView(
-            drawModelPane,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
-        drawPane.addView(
-            drawApiPane,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
-        host.onRefreshDrawApiUi()
+        val drawPane = drawModelPane
+
 
         // ================= Tagging model =================
         val taggerCard = ui.sectionCard()
@@ -680,8 +598,6 @@ class ModelsPage(private val host: ModelsHost) : ThemeAliases {
         host.onRefreshLoraUi()
         host.onRefreshDrawModels()
         host.onRefreshTaggerUi()
-        host.onSwitchChatSubPage(0)
-        host.onSwitchDrawSubPage(0)
         host.onSwitchModelsTab(0)
         return root
     }

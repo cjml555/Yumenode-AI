@@ -98,6 +98,16 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
     camino clásico, que es el que esta app puede controlar.
   - Los índices de pestaña guardados (3 descargas, 4 galería, 5 ajustes) se pliegan a su raíz.
 
+### Changed (F2 del rework)
+- **El servidor sale de Modelos.** Los bloques de API —chat y dibujo— viven ahora en
+  **Ajustes → Servidor local**, con su estado, dirección, clave y arranque. Modelos se queda con lo
+  que es suyo: modelos de chat y dibujo, LoRA, embeddings y etiquetador.
+- Entrar en Modelos ya **no refresca cinco listas**: salen las dos de la API (3 en vez de 5), y esas
+  dos se refrescan al abrir la pantalla del servidor. La página también queda mucho más corta: el
+  botón «Cargar modelo de chat», que antes caía en la posición 3207 de un scroll larguísimo, ahora
+  está a un barrido de distancia.
+- La pantalla se construye **la primera vez que se abre** (no al arrancar) y se refresca al mostrarse.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added

@@ -25,6 +25,9 @@ interface ApiHost {
     /** Mostrar toast. */
     fun toast(msg: String)
 
+    /** Whether the "Local server" screen has been built (API blocks exist). */
+    val serverInitialized: Boolean
+
     /** Whether the Models page has been built (presence of the model-name row on both sides). */
     val modelsInitialized: Boolean
 

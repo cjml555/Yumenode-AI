@@ -1,6 +1,6 @@
 # Rework de navegación — plan
 
-Estado: **opción B elegida**. F1 (navegación de 4 raíces, rastro y «atrás») implementada y verificada en dispositivo; F2 (reparto interno de Modelos) pendiente. Base: lectura del árbol actual (`MainActivity.kt`, 2 398 líneas) y
+Estado: **opción B elegida**. F1 (navegación de 4 raíces, rastro y «atrás») implementada y verificada en dispositivo; F2 (reparto: servidor fuera de Modelos) implementada y verificada. Base: lectura del árbol actual (`MainActivity.kt`, 2 398 líneas) y
 medidas tomadas en el Edge 50 Fusion.
 
 ## 1. Diagnóstico (lo que hay hoy)

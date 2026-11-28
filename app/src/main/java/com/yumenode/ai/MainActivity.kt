@@ -538,10 +538,16 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
     override fun attachChatBubble(area: AiArea, bmp: android.graphics.Bitmap, name: String) = attachImageBubble(area, bmp, name)
 
     override val modelsInitialized: Boolean get() = ::modelsPage.isInitialized
-    override val chatApiBlock: ApiBlockView? get() = modelsPage.chatApiBlock
-    override val drawApiBlock: ApiBlockView? get() = modelsPage.drawApiBlock
+
+    /** Pantalla «Servidor local» (Ajustes): se construye la primera vez que se abre. */
+    private var serverPage: ServerPage? = null
+    private var contentFrameRef: FrameLayout? = null
+    private var serverView: View? = null
+    override val serverInitialized: Boolean get() = serverPage != null
+    override val chatApiBlock: ApiBlockView? get() = serverPage?.chatApiBlock
+    override val drawApiBlock: ApiBlockView? get() = serverPage?.drawApiBlock
     /** One "xx model: xxx" line on each side, inserted below the API block's address */
-    override val chatApiModelTv: TextView get() = modelsPage.chatApiModelTv
+    override val chatApiModelTv: TextView get() = serverPage!!.chatApiModelTv
     // ---- "Chat model" page split into two sub-pages: model / API ----
     private val chatSubTabModel: TextView get() = modelsPage.chatSubTabModel
     private val chatSubTabApi: TextView get() = modelsPage.chatSubTabApi
@@ -553,7 +559,7 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
     private val drawModelPane: View get() = modelsPage.drawModelPane
     private val drawApiPane: View get() = modelsPage.drawApiPane
     /** The "draw model: xxx" line (draw-side only, inserted below the API block's address) */
-    override val drawApiModelTv: TextView get() = modelsPage.drawApiModelTv
+    override val drawApiModelTv: TextView get() = serverPage!!.drawApiModelTv
     private lateinit var tabDraw: View
     override lateinit var inputBar: View
 
@@ -578,6 +584,7 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
     private fun rootOf(key: String): String = when (key) {
         "download" -> "models"
         "gallery" -> "draw"
+        "server" -> "settings"
         else -> key
     }
 
@@ -589,6 +596,7 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         "settings" -> tabSettings
         "download" -> tabDownload
         "gallery" -> tabGallery
+        "server" -> serverScreenView()
         else -> tabChat
     }
 
@@ -599,6 +607,7 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
             "draw" -> R.string.s_150
             "settings" -> R.string.s_381
             "download" -> R.string.s_454
+            "server" -> R.string.s_nav_server
             else -> R.string.s_499
         }
     )
@@ -907,7 +916,7 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
                 })
             }
         }
-        val contentFrame = FrameLayout(this)
+        val contentFrame = FrameLayout(this).also { contentFrameRef = it }
         contentFrame.addView(tabChat, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         contentFrame.addView(tabModels, FrameLayout.LayoutParams(
@@ -1123,32 +1132,11 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
     private fun modelsSubTab(t: String) = ModelsHelpers.modelsSubTab(this, t)
 
     /** Switch sub-page within the "chat model" page: 0=model 1=API */
-    private fun switchChatSubPage(p: Int) {
-        if (!::modelsPage.isInitialized) return
-        ModelsHelpers.switchSubPage(
-            pane0 = chatModelPane,
-            pane1 = chatApiPane,
-            tab0 = chatSubTabModel,
-            tab1 = chatSubTabApi,
-            selected = p,
-            pal = pal,
-        )
-        if (p == 1) refreshApiUi()
-    }
+    // Las sub-pestañas «Modelo | API» de la página Modelos ya no existen: el servidor se
+    // configura en Ajustes → Servidor local. Se conservan los callbacks por contrato.
+    private fun switchChatSubPage(@Suppress("UNUSED_PARAMETER") p: Int) = Unit
 
-    /** Switch sub-page within the "draw model" page: 0=model 1=API */
-    private fun switchDrawSubPage(p: Int) {
-        if (!::modelsPage.isInitialized) return
-        ModelsHelpers.switchSubPage(
-            pane0 = drawModelPane,
-            pane1 = drawApiPane,
-            tab0 = drawSubTabModel,
-            tab1 = drawSubTabApi,
-            selected = p,
-            pal = pal,
-        )
-        if (p == 1) refreshDrawApiUi()
-    }
+    private fun switchDrawSubPage(@Suppress("UNUSED_PARAMETER") p: Int) = Unit
 
     /** Top tab style for the models page (consistent with the draw page) */
     private fun tabItem(t: String) = ModelsHelpers.tabItem(this, t)
@@ -1426,6 +1414,25 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         renderNav()
     }
 
+    /** Construye (una vez) la pantalla del servidor y la cuelga del contenedor de páginas. */
+    private fun serverScreenView(): View {
+        serverView?.let { return it }
+        val page = ServerPage(
+            activity = this,
+            ui = ui,
+            pal = pal,
+            onBuildBlock = { role, extraAfterAddress, extraNotes ->
+                buildApiBlock(role, extraAfterAddress, extraNotes)
+            },
+        )
+        val v = page.build()
+        serverPage = page
+        serverView = v
+        contentFrameRef?.addView(v, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        return v
+    }
+
     /** Apila una pantalla dentro de la raíz actual (p. ej. «Buscar modelos»). */
     private fun pushScreen(key: String) {
         if (navStack.lastOrNull() == key) return
@@ -1461,7 +1468,7 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         val key = navStack.lastOrNull() ?: "chat"
         val root = rootOf(key)
         Trace.tlog("renderNav $key (pila ${navStack.size})")
-        for (k in listOf("chat", "models", "draw", "settings", "download", "gallery")) {
+        for (k in listOf("chat", "models", "draw", "settings", "download", "gallery", "server")) {
             screenView(k).visibility = if (k == key) View.VISIBLE else View.GONE
         }
         val rootIdx = rootKeys.indexOf(root).coerceAtLeast(0)
@@ -1487,6 +1494,9 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
                 "draw" if !subiendo -> navActions.addView(
                     ui.smallButton(getString(R.string.s_nav_gallery)) { pushScreen("gallery") }
                 )
+                "settings" if !subiendo -> navActions.addView(
+                    ui.smallButton(getString(R.string.s_nav_server)) { pushScreen("server") }
+                )
             }
             navActions.visibility = if (navActions.childCount > 0) View.VISIBLE else View.GONE
             android.util.Log.d("YumeNav", "acciones root=$root subiendo=$subiendo hijos=${navActions.childCount}")
@@ -1498,7 +1508,8 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         }
         // Refrescos al entrar: los de siempre, pero solo de la pantalla que se muestra.
         when (key) {
-            "models" -> { refreshDrawModelsInternal(); refreshLoraUi(); refreshTaggerUi(); refreshApiUi(); refreshDrawApiUi() }
+            "models" -> { refreshDrawModelsInternal(); refreshLoraUi(); refreshTaggerUi() }
+            "server" -> { refreshApiUi(); refreshDrawApiUi() }
             "download" -> downloadPage?.refresh()
             "gallery" -> galleryPage?.refresh()
             "chat" -> chatScrollManager?.scrollToBottom()
