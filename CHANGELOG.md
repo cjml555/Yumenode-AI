@@ -4,6 +4,53 @@ All notable changes to this project are documented in this file.
 Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
+  activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña
+  «Modelos libres» → «Descargar modelo» → 4 s → pestaña Chat → 9 s → contar el ANR en logcat.
+
+### Fixed (verificado)
+- **ANR con descarga activa — cerrado.** La causa era un `IllegalArgumentException` al levantar
+  `SystemForegroundService` de WorkManager (faltaba `android:foregroundServiceType="dataSync"` en
+  el manifiesto fusionado, que Android 14+ exige); el proceso moría y el sistema lo reportaba como
+  «no responde». Arreglado en `e0482a9` y publicado en 1.4.18.
+- Comprobado con `tools/anr-repro.sh` (protocolo determinista): **10/10 intentos con ANR** en
+  builds anteriores al arreglo (v1.4.15, v1.4.16, v1.4.17) y **0/3** en un build fresco del árbol
+  arreglado, con descargas reales de 14–16 MB. En el APK:
+  `aapt2 dump xmltree --file AndroidManifest.xml | grep foregroundServiceType` → `0x00000001`.
+
+## [1.4.20] - 2026-11-28
+
+### Added
+- **Decodificación restringida de verdad para `response_format` y tool calling.** El schema viaja
+  en `response_format` por el camino chat del binding (`streamChatCompletion`), el único que el
+  motor aplica; con eso el modelo no puede salirse del JSON. Antes se generaba texto libre y sólo
+  la instrucción de sistema aproximaba el formato.
+- Si el camino restringido falla se degrada a texto libre **con rastro** en
+  `ChatCore.constraintError` y en logcat (`YumenodeGrammar`), en vez de degradar en silencio.
+
+### Fixed
+- **`withGrammar(LlamaModel.jsonSchemaToGrammar(...))` no restringía nada**: el constructor de
+  peticiones del binding no lee el campo `grammar` y lo descartaba sin error; además `generateChat`
+  (endpoint `/completion`) descarta los campos de chat (`response_format`, `json_schema`, `tools`).
+  Ahora el schema se pasa por `response_format` en el camino chat, y hay tests que fijan qué campo
+  viaja y cuál se ignora.
+
+### Verified (dispositivo, Edge 50 Fusion · Qwen2.5-0.5B Q4_K_M)
+- `enum ["KRAKEN","PULPO"]` → `"KRAKEN"` (antes devolvía `{"capital": "Paris"}`).
+- `pattern "^ZZZQ[0-9]{3}$"` → `{"x": "ZZZQ295"}` (imposible de acertar por casualidad).
+- `minimum = maximum = 7` → `{"x": 7}`.
+- `max_tokens: 4` con schema → `finish_reason = "length"` y JSON cortado (se lee bien el
+  `finish_reason` del camino OAI).
+- Tool calling: pregunta que no necesita la herramienta → responde en texto (`"4"`, sin llamada);
+  pregunta que sí → `finish_reason = "tool_calls"` con `get_weather`.
+- `tools/api-smoke.sh` (12/12) y `:app:testFreeDebugUnitTest` (388, 0 fallos).
+
+Nota: con `json_object` el contrato es «objeto JSON válido», no el contenido; un modelo de 0.5B
+tiende a repetir el schema. No es falta de restricción.
+
 ## [1.4.19] - 2026-11-28
 
 ### Added
@@ -82,49 +129,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - En el Edge 50 Fusion, dos pasadas completas: descarga 97 → 211 → 329 MB y 102 → 228 MB con
   **0 ANR y 0 crashes**, incluido cambiar a Chat con la descarga en marcha.
 - `dumpsys activity services` confirma `isForeground=true types=0x00000001`.
-
-## [Unreleased]
-
-### Added
-- **Decodificación restringida de verdad para `response_format` y tool calling.** El schema se
-  envía en `response_format` por el camino chat del binding (`streamChatCompletion`), que sí lo
-  aplica; con eso el modelo no puede salirse del JSON: verificado en dispositivo con `enum`
-  (devuelve solo un valor permitido), `pattern` (`^ZZZQ[0-9]{3}$` → `ZZZQ295`) y
-  `minimum = maximum = 7` (→ `7`). Antes se generaba texto libre y sólo la instrucción de sistema
-  aproximaba el formato.
-- Si el camino restringido falla, se degrada a texto libre dejando rastro en `ChatCore.constraintError`
-  y en logcat (`YumenodeGrammar`), en vez de degradar en silencio.
-### Verified (dispositivo, Edge 50 Fusion · Qwen2.5-0.5B Q4_K_M)
-Con `response_format` por el camino chat, ya sobre el artefacto final:
-- `enum ["KRAKEN","PULPO"]` → `"KRAKEN"` (antes devolvía `{"capital": "Paris"}`).
-- `pattern "^ZZZQ[0-9]{3}$"` → `{"x": "ZZZQ295"}` (imposible de acertar por casualidad).
-- `minimum = maximum = 7` → `{"x": 7}`.
-- `max_tokens: 4` con schema → `finish_reason = "length"` y JSON cortado (se lee bien el `finish_reason` del camino OAI).
-- Tool calling: pregunta que no necesita la herramienta → responde en texto (`"4"`, sin llamada); pregunta que sí → `finish_reason = "tool_calls"` con `get_weather`.
-- `tools/api-smoke.sh` (12/12) y `:app:testFreeDebugUnitTest` (388, 0 fallos).
-
-Nota: con `json_object` el contrato que se garantiza es «objeto JSON válido», no el contenido; un 0.5B tiende a repetir el schema. No es falta de restricción.
-
-- `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
-  activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña
-  «Modelos libres» → «Descargar modelo» → 4 s → pestaña Chat → 9 s → contar el ANR en logcat.
-
-### Fixed
-- **`withGrammar(LlamaModel.jsonSchemaToGrammar(...))` no restringía nada**: el constructor de
-  peticiones del binding no lee el campo `grammar`, así que se descartaba sin error (por eso el
-  comentario del código decía que «`generateChat` lo ignora» y aun así se mantenía la llamada).
-  Ahora se pasa el schema por `response_format` en el camino chat y hay tests que fijan qué campo
-  viaja y cuál se ignora.
-
-### Fixed (verificado)
-- **ANR con descarga activa — cerrado.** La causa era un `IllegalArgumentException` al levantar
-  `SystemForegroundService` de WorkManager (faltaba `android:foregroundServiceType="dataSync"` en
-  el manifiesto fusionado, que Android 14+ exige); el proceso moría y el sistema lo reportaba como
-  «no responde». Arreglado en `e0482a9` y publicado en 1.4.18.
-- Comprobado con `tools/anr-repro.sh` (protocolo determinista): **10/10 intentos con ANR** en
-  builds anteriores al arreglo (v1.4.15, v1.4.16, v1.4.17) y **0/3** en un build fresco del árbol
-  arreglado, con descargas reales de 14–16 MB. En el APK:
-  `aapt2 dump xmltree --file AndroidManifest.xml | grep foregroundServiceType` → `0x00000001`.
 
 ## [1.4.17] - 2026-11-27
 
