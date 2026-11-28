@@ -341,6 +341,49 @@ else
   bad "/v1/rerank" "esperaba 200 con results o 400 explicando rerank, vi $code"
 fi
 
+# ---------------------------------------------------------------- contadores de entrada
+head1 "Tokens de entrada"
+
+# el contador debe dar exactamente lo mismo que usage.prompt_tokens de la misma petición
+code=$(curl -sS -m 60 -o "$TMP/it.json" -w '%{http_code}' -X POST "$BASE/v1/chat/completions/input_tokens" \
+  -H 'Content-Type: application/json' -d '{"messages":[{"role":"system","content":"Eres breve."},{"role":"user","content":"Cuenta exacta"}]}' 2>/dev/null)
+curl -sS -m 300 -o "$TMP/it_chat.json" -X POST "$BASE/v1/chat/completions" -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"system","content":"Eres breve."},{"role":"user","content":"Cuenta exacta"}],"max_tokens":8,"temperature":0}' 2>/dev/null
+if [ "$code" = "200" ] && py "
+import json
+a=json.load(open('$TMP/it.json')).get('input_tokens')
+b=(json.load(open('$TMP/it_chat.json')).get('usage') or {}).get('prompt_tokens')
+exit(0 if a and b and a==b else 1)
+"; then
+  ok "/v1/chat/completions/input_tokens == usage.prompt_tokens"
+else
+  bad "/v1/chat/completions/input_tokens" "http=$code"
+fi
+
+code=$(curl -sS -m 60 -o "$TMP/ct.json" -w '%{http_code}' -X POST "$BASE/v1/messages/count_tokens" \
+  -H 'Content-Type: application/json' \
+  -d '{"system":"Eres breve.","messages":[{"role":"user","content":[{"type":"text","text":"Cuenta exacta"}]}]}' 2>/dev/null)
+if [ "$code" = "200" ] && py "import json;exit(0 if json.load(open('$TMP/ct.json')).get('input_tokens') else 1)"; then
+  ok "/v1/messages/count_tokens (Anthropic)"
+else
+  bad "/v1/messages/count_tokens" "http=$code"
+fi
+
+# con herramientas debe contar más: las instrucciones van en el prompt
+code=$(curl -sS -m 60 -o "$TMP/it2.json" -w '%{http_code}' -X POST "$BASE/v1/chat/completions/input_tokens" \
+  -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"Cuenta exacta"}],"tools":[{"type":"function","function":{"name":"get_weather","description":"Clima","parameters":{"type":"object","properties":{"city":{"type":"string"}}}}}]}' 2>/dev/null)
+if [ "$code" = "200" ] && py "
+import json
+a=json.load(open('$TMP/it2.json')).get('input_tokens',0)
+b=json.load(open('$TMP/it.json')).get('input_tokens',0)
+exit(0 if a>b else 1)
+"; then
+  ok "input_tokens cuenta las instrucciones de las herramientas"
+else
+  bad "input_tokens con tools" "http=$code"
+fi
+
 # ---------------------------------------------------------------- Ollama (/api/*)
 
 # /props: contexto y plantilla del modelo cargado, sacados del GGUF

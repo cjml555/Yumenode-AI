@@ -192,6 +192,14 @@ class ApiServer(
                 s, 501,
                 "esta app no gestiona un registro de Ollama: importa o descarga el GGUF desde Modelos",
             )
+            // Contadores de tokens de entrada: los clientes los piden antes de enviar para no
+            // pasarse del contexto. No generan nada.
+            method == "POST" && path == "/v1/chat/completions/input_tokens" ->
+                if (role == Role.CHAT) inputTokens(s, body) else wrongRole(s, path, "chat")
+            method == "POST" && path == "/v1/responses/input_tokens" ->
+                if (role == Role.CHAT) inputTokens(s, body) else wrongRole(s, path, "chat")
+            method == "POST" && path == "/v1/messages/count_tokens" ->
+                if (role == Role.CHAT) inputTokens(s, body, anthropic = true) else wrongRole(s, path, "chat")
             method == "POST" && path == "/v1/chat/completions" ->
                 if (role == Role.CHAT) chatCompletions(s, body) else wrongRole(s, "/v1/chat/completions", "chat")
 
@@ -758,6 +766,53 @@ class ApiServer(
             .put("prompt_tokens", exact ?: estimateTokens(chars))
             .put("total_tokens", exact ?: estimateTokens(chars))
         respondJson(s, 200, OpenAiApi.embeddings(ChatCore.modelName ?: "ponko", vectors, usage))
+    }
+
+    /**
+     * Cuenta los tokens de **entrada** sin generar: `/v1/chat/completions/input_tokens`,
+     * `/v1/responses/input_tokens` y `/v1/messages/count_tokens` de Anthropic.
+     *
+     * Se cuenta el prompt **ya renderizado con la plantilla** (más las instrucciones de herramientas
+     * si vienen), que es lo que de verdad consume contexto — no la suma de los mensajes.
+     */
+    private fun inputTokens(s: Socket, body: ByteArray, anthropic: Boolean = false) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+        if (req == null) {
+            respondJson(s, 400, OpenAiApi.error("Invalid JSON body", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        if (!ChatCore.isReady()) {
+            respondJson(s, 409, OpenAiApi.error("no hay modelo cargado", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        val mensajes = ArrayList<ChatCore.Msg>()
+        // Anthropic manda el prompt de sistema aparte.
+        if (anthropic) {
+            val sys = when (val x = req.opt("system")) {
+                is String -> x
+                is JSONArray -> (0 until x.length()).mapNotNull { i ->
+                    (x.opt(i) as? JSONObject)?.optString("text")?.ifEmpty { null }
+                }.joinToString("\n")
+                else -> ""
+            }
+            if (sys.isNotEmpty()) mensajes.add(ChatCore.Msg("system", sys))
+        }
+        OpenAiApi.parseMessages(req.optJSONArray("messages")).forEach {
+            if (it.text.isNotEmpty()) mensajes.add(ChatCore.Msg(it.role, it.text))
+        }
+        if (mensajes.isEmpty()) {
+            respondJson(s, 400, OpenAiApi.error("messages is required", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        val tools = if (ToolCalling.toolsAllowed(req)) ToolCalling.parseTools(req) else emptyList()
+        val efectivos = if (tools.isEmpty()) mensajes else ToolCalling.normalize(mensajes) +
+            ChatCore.Msg("system", ToolCalling.instructions(tools, ToolCalling.forcedTool(req)))
+        val u = ChatCore.usageOf(efectivos, "")
+        val n = u?.prompt ?: estimateTokens(efectivos.sumOf { it.text.length })
+        served++
+        lastRequest = "#$served · input_tokens · $n"
+        // Anthropic espera `input_tokens`; llama.cpp y la API de OpenAI, lo mismo. Un solo campo.
+        respondJson(s, 200, JSONObject().put("input_tokens", n))
     }
 
     private fun chatCompletions(s: Socket, body: ByteArray) {

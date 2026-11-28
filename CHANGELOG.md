@@ -246,6 +246,13 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (contadores de tokens de entrada)
+- **`/v1/chat/completions/input_tokens`**, **`/v1/responses/input_tokens`** y
+  **`/v1/messages/count_tokens`** (Anthropic): devuelven `{"input_tokens": N}` sin generar. Cuentan el
+  prompt **ya renderizado con la plantilla** —y las instrucciones de herramienta si vienen—, no la
+  suma de textos. Verificado: el contador da **45** y la misma petición generando reporta
+  `usage.prompt_tokens: 45`; con herramientas sube a 134 porque las instrucciones van en el prompt.
+
 ### Added (guardián de memoria antes de cargar)
 - Antes de crear el motor se compara el tamaño del modelo con `MemAvailable` y los factores **medidos**
   en este equipo (`InferencePerfProfile.fitsInMemory`): LiteRT en GPU necesita ~3× el fichero, en CPU
