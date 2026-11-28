@@ -292,6 +292,37 @@ else
   bad "/infill sin campos" "esperaba 400, vi $code"
 fi
 
+# /tokenize y /detokenize: ida y vuelta
+curl -sS -m 120 -X POST "$BASE/tokenize" -H 'Content-Type: application/json' \
+  -d '{"content":"Hola, mundo"}' -o "$TMP/tok.out" 2>/dev/null
+if python3 -c "
+import json,sys
+try: d=json.load(open('$TMP/tok.out'))
+except Exception: sys.exit(1)
+t=d.get('tokens') or []
+sys.exit(0 if d.get('count',0)>0 and len(t)>0 and all(isinstance(x,int) for x in t) else 1)
+"; then
+  ok "/tokenize (ids del tokenizador real)"
+  python3 -c "
+import json
+d=json.load(open('$TMP/tok.out'))
+open('$TMP/detok.in','w').write(json.dumps({'tokens':d['tokens']}))"
+  curl -sS -m 120 -X POST "$BASE/detokenize" -H 'Content-Type: application/json' \
+    -d @"$TMP/detok.in" -o "$TMP/detok.out" 2>/dev/null
+  if python3 -c "
+import json,sys
+try: d=json.load(open('$TMP/detok.out'))
+except Exception: sys.exit(1)
+sys.exit(0 if d.get('content','').strip()=='Hola, mundo' else 1)
+"; then
+    ok "/detokenize devuelve el texto original"
+  else
+    bad "/detokenize" "no devolvió 'Hola, mundo'"
+  fi
+else
+  bad "/tokenize" "sin tokens"
+fi
+
 # ---------------------------------------------------------------- resumen
 printf '\n\033[1m%d pass · %d fail\033[0m\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -305,6 +305,23 @@ object ChatCore {
     fun supportsJsonSchema(): Boolean = llama != null
 
     /**
+     * Tokeniza texto con el tokenizador **del modelo cargado**. No es decorativo: es la única forma
+     * de saber cuántos tokens ocupa un prompt de verdad —la app estima con 4 caracteres por token,
+     * que en español y en código se queda corto— y de depurar plantillas.
+     */
+    suspend fun tokenize(content: String, addSpecial: Boolean = true, withPieces: Boolean = false): String =
+        withContext(Dispatchers.IO) {
+            val lm = llama ?: throw IllegalStateException("No hay modelo GGUF cargado")
+            lm.handleTokenize(content, addSpecial, withPieces)
+        }
+
+    /** Devuelve el texto de una lista de ids. Inversa de [tokenize], para comprobar que cuadra. */
+    suspend fun detokenize(tokens: IntArray): String = withContext(Dispatchers.IO) {
+        val lm = llama ?: throw IllegalStateException("No hay modelo GGUF cargado")
+        lm.handleDetokenize(*tokens)
+    }
+
+    /**
      * Infill (FIM): completa el hueco entre [prefix] y [suffix].
      *
      * Necesita un modelo con tokens de fill-in-the-middle (Qwen2.5-Coder, DeepSeek-Coder, CodeLlama,

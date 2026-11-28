@@ -212,6 +212,21 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
 - Sin campos → 400 nombrando `input_prefix`.
 - `tools/api-smoke.sh` **18/18** (dos casos nuevos); tests **417, 0 fallos**; i18n 726/726/726.
 
+### Added (`/tokenize` y `/detokenize`)
+- **`POST /tokenize`** `{content, add_special?, with_pieces?}` → ids reales del tokenizador del modelo,
+  y **`POST /detokenize`** `{tokens:[…]}` → el texto. Sirve para saber cuánto ocupa un prompt de
+  verdad: la app estima con 4 caracteres por token y en español se queda corta —medido: **12 tokens
+  reales frente a 9,8 estimados**—.
+- Ida y vuelta exacta: `detokenize(tokenize(x)) == x`.
+
+### Fixed
+- **La lista de modelos no se refrescaba al entrar en Modelos**: si un fichero se importaba o
+  borraba con la pantalla en segundo plano, la lista seguía mintiendo (incluso mostrando «no hay
+  modelos» con el fichero presente). Ahora se relee al mostrar la pantalla.
+
+### Verified
+- `/tokenize` y `/detokenize` ida y vuelta con el Qwen2.5; `tools/api-smoke.sh` **20/20**.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added

@@ -1525,7 +1525,9 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         }
         // Refrescos al entrar: los de siempre, pero solo de la pantalla que se muestra.
         when (key) {
-            "models" -> { refreshDrawModelsInternal(); refreshLoraUi(); refreshTaggerUi() }
+            // Entrar en Modelos tiene que releer la lista de ficheros: si se importó o se borró
+            // algo con la pantalla en segundo plano, lo que se ve tiene que ser la verdad.
+            "models" -> { refreshSavedModels(); refreshDrawModelsInternal(); refreshLoraUi(); refreshTaggerUi() }
             "server" -> { refreshApiUi(); refreshDrawApiUi() }
             "download" -> downloadPage?.refresh()
             "gallery" -> galleryPage?.refresh()

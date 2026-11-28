@@ -139,6 +139,15 @@ class ApiServer(
 
         when {
             method == "GET" && (path == "/health" || path == "/") -> respondJson(s, 200, healthJson())
+            // ---- Tokenizador del modelo: cuántos tokens ocupa algo, y la vuelta ----
+            method == "POST" && path == "/tokenize" -> {
+                if (role != Role.CHAT) { wrongRole(s, "/tokenize", "chat"); return }
+                tokenize(s, body)
+            }
+            method == "POST" && path == "/detokenize" -> {
+                if (role != Role.CHAT) { wrongRole(s, "/detokenize", "chat"); return }
+                detokenize(s, body)
+            }
             // ---- Infill (FIM): completa el hueco entre dos fragmentos ----
             method == "POST" && path == "/infill" -> {
                 if (role != Role.CHAT) { wrongRole(s, "/infill", "chat"); return }
@@ -201,6 +210,73 @@ class ApiServer(
     }
 
     /** This instance's status. Both roles each report readiness of their own type of model. */
+    /**
+     * `/tokenize`: `{content, add_special?, with_pieces?}` → `{tokens, count}` con el tokenizador
+     * del modelo. Sirve para saber el tamaño real de un prompt antes de mandarlo.
+     */
+    private fun tokenize(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+        val content = req?.optString("content")?.ifEmpty { req.optString("text") } ?: ""
+        if (content.isEmpty()) {
+            respondJson(s, 400, OpenAiApi.error(
+                "falta content (o text): no hay nada que tokenizar", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        if (!ChatCore.isReady()) {
+            respondJson(s, 409, OpenAiApi.error("no hay modelo cargado", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        val addSpecial = req!!.optBoolean("add_special", true)
+        val withPieces = req.optBoolean("with_pieces", false)
+        val out = runCatching { runBlocking { ChatCore.tokenize(content, addSpecial, withPieces) } }
+            .getOrElse { e ->
+                respondJson(s, 500, OpenAiApi.error(e.message ?: "tokenize falló", OpenAiApi.ErrorType.SERVER))
+                return
+            }
+        val engine = runCatching { JSONObject(out) }.getOrNull()
+        // El motor puede devolver {tokens:[...]} o {tokens:[{id,piece}]}; se normaliza a ids.
+        val ids = JSONArray()
+        when (val t = engine?.opt("tokens")) {
+            is JSONArray -> for (i in 0 until t.length()) {
+                when (val e = t.opt(i)) {
+                    is Number -> ids.put(e.toInt())
+                    is JSONObject -> ids.put(e.optInt("id"))
+                }
+            }
+            else -> Unit
+        }
+        respondJson(s, 200, JSONObject()
+            .put("object", "tokenize")
+            .put("count", ids.length())
+            .put("tokens", ids)
+            .apply { if (engine != null && withPieces) put("raw", engine) })
+    }
+
+    /** `/detokenize`: `{tokens:[…]}` → `{content}`. La vuelta de `/tokenize`. */
+    private fun detokenize(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+        val arr = req?.optJSONArray("tokens")
+        if (arr == null || arr.length() == 0) {
+            respondJson(s, 400, OpenAiApi.error(
+                "falta tokens: se espera un objeto con la clave tokens", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        if (!ChatCore.isReady()) {
+            respondJson(s, 409, OpenAiApi.error("no hay modelo cargado", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        val ids = IntArray(arr.length()) { arr.optInt(it) }
+        val out = runCatching { runBlocking { ChatCore.detokenize(ids) } }.getOrElse { e ->
+            respondJson(s, 500, OpenAiApi.error(e.message ?: "detokenize falló", OpenAiApi.ErrorType.SERVER))
+            return
+        }
+        val engine = runCatching { JSONObject(out) }.getOrNull()
+        val texto = engine?.optString("content")?.ifEmpty { null }
+            ?: engine?.optString("text")?.ifEmpty { null }
+            ?: out
+        respondJson(s, 200, JSONObject().put("object", "detokenize").put("content", texto))
+    }
+
     /**
      * `/infill`: completa entre `input_prefix` e `input_suffix` (se aceptan `prefix`/`suffix` como
      * alias). Es el endpoint de llama.cpp, con la misma forma de respuesta (`content`).
