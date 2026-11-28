@@ -203,6 +203,8 @@ class ApiServer(
         if (role == Role.CHAT) {
             o.put("model", ChatCore.modelName ?: JSONObject.NULL)
                 .put("ready", ChatCore.isReady())
+                // Qué muestreo se aplica cuando la petición no lo especifica: se ve, no se adivina.
+                .put("sampling", ModelPresets.summary(ChatCore.modelName))
                 .put("busy", ChatCore.busy)
         } else {
             o.put("model", DrawCore.modelName ?: JSONObject.NULL)

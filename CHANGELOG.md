@@ -150,6 +150,24 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
 - Estado vacío visible en dispositivo con los `.gguf` apartados, y la lista vuelve al restaurarlos.
 - `tools/api-smoke.sh` **14/14**; tests **410, 0 fallos** (4 nuevos de samplers y sesgos).
 
+### Added (presets por familia)
+- **`ModelPresets`**: cada familia arranca con su muestreo, en vez de una temperatura genérica igual
+  para todos. Qwen2.5 (temp 0,7 · top_p 0,8 · top_k 20), Qwen3 (0,6 · 0,95 · 20), Gemma (1,0 · 0,95 ·
+  64, sin DRY), Llama 3 (0,6 · 0,9 · 40), Mistral, Phi, SmolLM y un `genérico` de reserva. Detección
+  por nombre de fichero, sin distinguir mayúsculas.
+- Los presets **solo rellenan lo que la petición no pide**: si el cliente manda `temperature`,
+  `top_p`, `top_k` o `dry_multiplier` (incluido `0` para apagar DRY), manda el cliente.
+- `/health` publica el muestreo efectivo: `"sampling": "Qwen2.5 · temp 0.7 · top_p 0.8 · top_k 20 ·
+  DRY 0.8"`. Se ve, no se adivina.
+- Los samplers y `logit_bias` se aplican también en el camino de **tool calling**, que antes los
+  ignoraba.
+
+### Verified
+- Sin parámetros, el motor recibe el preset de la familia (`YumenodeSampling: Qwen2.5: temp=0.7
+  top_p=0.8 top_k=20 dry=0.8`); con parámetros propios, los del cliente (`temp=0.1 top_p=0.5
+  top_k=5 dry=0.0`).
+- `tools/api-smoke.sh` **14/14**; tests **417, 0 fallos** (7 nuevos de presets).
+
 ## [1.4.21] - 2026-11-28
 
 ### Added

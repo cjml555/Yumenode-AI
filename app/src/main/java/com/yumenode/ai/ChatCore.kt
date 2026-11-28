@@ -417,22 +417,36 @@ object ChatCore {
     ): NativeTurn = lock.withLock {
         val lm = llama ?: throw IllegalStateException("No hay modelo GGUF cargado")
         slotSessionId?.let { restoreSlotFor(it) }
+        // Preset de la familia cargada: rellena lo que el cliente no pida.
+        val preset = ModelPresets.presetFor(modelName)
+        val effTemp = temperature ?: preset.temperature
+        val effTopP = opts.topP ?: preset.topP
+        val effTopK = opts.topK ?: preset.topK
         var params = InferenceParameters.empty()
             .withMessagesJson(messagesJson)
             .withCachePrompt(opts.cachePrompt ?: true)
             .withSlotId(0)
             .withNPredict(maxTokens ?: 1024)
-            .withTemperature(temperature ?: 0.7f)
-            .withTopK(opts.topK ?: 40)
-            .withTopP(opts.topP ?: 0.95f)
-            .withRepeatPenalty(opts.repeatPenalty ?: 1.1f)
+            .withTemperature(effTemp)
+            .withTopK(effTopK)
+            .withTopP(effTopP)
+            .withRepeatPenalty(opts.repeatPenalty ?: preset.repeatPenalty)
             .withSeed(opts.seed ?: (System.nanoTime() and 0x7FFFFFFF).toInt())
             .withToolsJson(toolsJson)
         toolChoice?.let { params = params.withToolChoice(it) }
-        opts.minP?.let { params = params.withMinP(it) }
+        (opts.minP ?: preset.minP).takeIf { it > 0f }?.let { params = params.withMinP(it) }
         opts.frequencyPenalty?.let { params = params.withFrequencyPenalty(it) }
         opts.presencePenalty?.let { params = params.withPresencePenalty(it) }
         if (opts.stop.isNotEmpty()) params = params.withStopStrings(*opts.stop.toTypedArray())
+        // Los mismos samplers y sesgos que el camino normal: una petición con herramientas no debe
+        // ignorar `logit_bias` ni DRY.
+        (opts.typicalP ?: preset.typicalP)?.let { params = params.withTypicalP(it) }
+        opts.xtcProbability?.let { params = params.withXtcProbability(it) }
+        opts.xtcThreshold?.let { params = params.withXtcThreshold(it) }
+        (opts.dryMultiplier ?: preset.dryMultiplier).takeIf { it > 0f }
+            ?.let { params = params.withDryMultiplier(it) }
+        opts.topNSigma?.let { params = params.withTopNSigma(it) }
+        opts.logitBias?.let { params = params.withLogitBiasJson(it) }
 
         busy = true
         cancelFlag = false
@@ -521,29 +535,41 @@ object ChatCore {
             }
         }.toString()
         // Ojo: los withXxx devuelven una COPIA; descartar el valor no aplica nada.
+        // Preset de la familia cargada: rellena lo que el cliente no pida.
+        val preset = ModelPresets.presetFor(modelName)
+        val effTemp = temperature ?: preset.temperature
+        val effTopP = opts.topP ?: preset.topP
+        val effTopK = opts.topK ?: preset.topK
+        val effDry = opts.dryMultiplier ?: preset.dryMultiplier
+        // Diagnóstico sin contenido del usuario: qué muestreo se aplicó de verdad.
+        android.util.Log.d("YumenodeSampling",
+            "${preset.family}: temp=$effTemp top_p=$effTopP top_k=$effTopK dry=$effDry")
+        // Ojo: los withXxx devuelven una COPIA; descartar el valor no aplica nada.
         var params = InferenceParameters.empty()
             .withMessages(null, msgs)
             // cache_prompt + fixed slot: client resends history prefix each round, llama.cpp reuses it, no repeat prefill
             .withCachePrompt(opts.cachePrompt ?: true)
             .withSlotId(0)
             .withNPredict(maxTokens ?: 1024)
-            .withTemperature(temperature ?: 0.7f)
-            .withTopK(opts.topK ?: 40)
-            .withTopP(opts.topP ?: 0.95f)
-            .withRepeatPenalty(opts.repeatPenalty ?: 1.1f)
+            .withTemperature(temperature ?: preset.temperature)
+            .withTopK(opts.topK ?: preset.topK)
+            .withTopP(opts.topP ?: preset.topP)
+            .withRepeatPenalty(opts.repeatPenalty ?: preset.repeatPenalty)
             .withSeed(opts.seed ?: (System.nanoTime() and 0x7FFFFFFF).toInt())
         // Penalizaciones y topes opcionales: solo se fijan si el cliente los pide.
-        opts.minP?.let { params = params.withMinP(it) }
+        (opts.minP ?: preset.minP).takeIf { it > 0f }?.let { params = params.withMinP(it) }
         opts.frequencyPenalty?.let { params = params.withFrequencyPenalty(it) }
         opts.presencePenalty?.let { params = params.withPresencePenalty(it) }
         if (opts.stop.isNotEmpty()) params = params.withStopStrings(*opts.stop.toTypedArray())
         // n_probs > 0 → llama.cpp devuelve, por token, el logprob elegido y sus alternativas.
         opts.nProbs?.takeIf { it > 0 }?.let { params = params.withNProbs(it) }
         // Samplers y sesgos: mismo aviso que arriba, cada withXxx devuelve una copia.
-        opts.typicalP?.let { params = params.withTypicalP(it) }
+        (opts.typicalP ?: preset.typicalP)?.let { params = params.withTypicalP(it) }
         opts.xtcProbability?.let { params = params.withXtcProbability(it) }
         opts.xtcThreshold?.let { params = params.withXtcThreshold(it) }
-        opts.dryMultiplier?.let { params = params.withDryMultiplier(it) }
+        // DRY encendido por defecto: el cliente lo apaga con `dry_multiplier: 0`.
+        (opts.dryMultiplier ?: preset.dryMultiplier).takeIf { it > 0f }
+            ?.let { params = params.withDryMultiplier(it) }
         opts.topNSigma?.let { params = params.withTopNSigma(it) }
         opts.logitBias?.let { params = params.withLogitBiasJson(it) }
 
