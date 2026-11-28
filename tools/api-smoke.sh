@@ -323,6 +323,24 @@ else
   bad "/tokenize" "sin tokens"
 fi
 
+# /v1/rerank: ordena por relevancia si hay reranker, o dice que este modelo no sirve
+code=$(curl -sS -m 300 -o "$TMP/rr.out" -w '%{http_code}' -X POST "$BASE/v1/rerank" \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"que es el KV cache","documents":["El cielo es azul.","El KV cache evita reprocesar el prompt."]}' 2>/dev/null)
+if [ "$code" = "200" ] && python3 -c "
+import json,sys
+try: d=json.load(open('$TMP/rr.out'))
+except Exception: sys.exit(1)
+r=d.get('results') or []
+sys.exit(0 if len(r)>=1 and 'relevance_score' in r[0] and 'index' in r[0] else 1)
+"; then
+  ok "/v1/rerank ordena documentos"
+elif [ "$code" = "400" ] && grep -qi "rerank" "$TMP/rr.out"; then
+  ok "/v1/rerank avisa de que el modelo cargado no es reranker"
+else
+  bad "/v1/rerank" "esperaba 200 con results o 400 explicando rerank, vi $code"
+fi
+
 # ---------------------------------------------------------------- resumen
 printf '\n\033[1m%d pass · %d fail\033[0m\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

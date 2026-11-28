@@ -50,6 +50,17 @@ object ModelPresets {
     }
 
     /**
+     * ¿Sirve [candidate] como draft de [target]? Solo si se llama «draft» y es de la **misma
+     * familia**: un draft de otra familia no comparte tokenizador y la decodificación especulativa
+     * solo produce rechazos o basura.
+     */
+    fun isCompatibleDraft(target: String?, candidate: String?): Boolean {
+        if (target.isNullOrBlank() || candidate.isNullOrBlank()) return false
+        if (!candidate.contains("draft", ignoreCase = true)) return false
+        return presetFor(target).family == presetFor(candidate).family
+    }
+
+    /**
      * Dos números que la UI puede enseñar sin abrir un panel: qué familia se detectó y con qué se
      * está generando cuando el cliente no pide nada.
      */

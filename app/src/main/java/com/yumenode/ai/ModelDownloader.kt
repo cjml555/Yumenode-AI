@@ -182,6 +182,36 @@ object ModelDownloader {
             supportsThinking = true
         ),
 
+        // ---- Abliterados (sin rechazos aprendidos). URLs y tamaños verificados con HEAD. ----
+        "qwen2.5-3b-instruct-abliterated-q4_k_m.gguf" to ModelInfo(
+            name = "Qwen2.5 3B Abliterated Q4_K_M",
+            descriptionRes = R.string.md_040,
+            url = "$HF_MIRROR/mradermacher/Qwen2.5-3B-Instruct-abliterated-GGUF/resolve/main/Qwen2.5-3B-Instruct-abliterated.Q4_K_M.gguf",
+            sizeBytes = 2_104_933_600L,
+            format = ModelFormat.GGUF,
+            supportsVision = false,
+            quantType = "Q4_K_M",
+        ),
+        "huihui-qwen3.5-2b-abliterated-q4_k_m.gguf" to ModelInfo(
+            name = "Huihui Qwen3.5 2B Abliterated Q4_K_M",
+            descriptionRes = R.string.md_041,
+            url = "$HF_MIRROR/mradermacher/Huihui-Qwen3.5-2B-abliterated-GGUF/resolve/main/Huihui-Qwen3.5-2B-abliterated.Q4_K_M.gguf",
+            sizeBytes = 1_270_809_024L,
+            format = ModelFormat.GGUF,
+            supportsVision = false,
+            quantType = "Q4_K_M",
+            supportsThinking = true,
+        ),
+        "hermes-3-llama-3.2-3b-abliterated-q4_k_m.gguf" to ModelInfo(
+            name = "Hermes 3 Llama 3.2 3B Abliterated Q4_K_M",
+            descriptionRes = R.string.md_042,
+            url = "$HF_MIRROR/mradermacher/Hermes-3-Llama-3.2-3B-abliterated-GGUF/resolve/main/Hermes-3-Llama-3.2-3B-abliterated.Q4_K_M.gguf",
+            sizeBytes = 2_019_374_240L,
+            format = ModelFormat.GGUF,
+            supportsVision = false,
+            quantType = "Q4_K_M",
+        ),
+
         // ── Modelos medianos ────────────────────────────────────────────────
         "gemma-3-4b-it-q4_k_m.gguf" to ModelInfo(
             name = "Gemma 3 4B IT Q4_K_M",
@@ -294,7 +324,7 @@ object ModelDownloader {
             name = "LFM 2.5 1.2B Thinking LiteRT",
             descriptionRes = R.string.md_025,
             url = "$HF_MIRROR/litert-community/LFM2.5-1.2B-Thinking/resolve/main/LFM2.5-1.2B-Thinking_int4.litertlm",
-            sizeBytes = 736_015_744L,
+            sizeBytes = 736_083_968L,
             format = ModelFormat.LITERTLM,
             supportsVision = false,
             supportsThinking = true
@@ -311,7 +341,7 @@ object ModelDownloader {
             name = "Granite 4.0 Micro LiteRT",
             descriptionRes = R.string.md_027,
             url = "$HF_MIRROR/litert-community/granite-4.0-micro/resolve/main/granite-4.0-micro_int4.litertlm",
-            sizeBytes = 2_198_475_104L,
+            sizeBytes = 2_198_585_344L,
             format = ModelFormat.LITERTLM,
             supportsVision = false
         ),
@@ -319,7 +349,7 @@ object ModelDownloader {
             name = "Qwen 3 4B LiteRT",
             descriptionRes = R.string.md_028,
             url = "$HF_MIRROR/litert-community/Qwen3-4B/resolve/main/qwen3_4b_mixed_int4.litertlm",
-            sizeBytes = 2_659_053_760L,
+            sizeBytes = 2_272_935_936L,
             format = ModelFormat.LITERTLM,
             supportsVision = false,
             supportsThinking = true
@@ -328,7 +358,7 @@ object ModelDownloader {
             name = "Ministral 3 8B LiteRT",
             descriptionRes = R.string.md_029,
             url = "$HF_MIRROR/litert-community/Ministral-3-8B-Instruct-2512/resolve/main/Ministral-3-8B-Instruct-2512_int4.litertlm",
-            sizeBytes = 5_039_124_912L,
+            sizeBytes = 5_039_210_496L,
             format = ModelFormat.LITERTLM,
             supportsVision = false
         )

@@ -1,6 +1,7 @@
 package com.yumenode.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,5 +49,28 @@ class ModelPresetsTest {
         assertTrue(q, q.contains("DRY 0.8"))
         val g = ModelPresets.summary("gemma-2-2b-instruct-q4_k_m.gguf")
         assertTrue(g, !g.contains("DRY"))
+    }
+
+    // ---- emparejamiento del draft (decodificación especulativa) ----
+
+    @Test fun a_draft_of_the_same_family_is_accepted() {
+        assertTrue(ModelPresets.isCompatibleDraft(
+            "qwen2.5-7b-instruct-q4_k_m.gguf", "qwen2.5-0.5b-draft-q4_k_m.gguf"))
+    }
+
+    @Test fun a_draft_of_another_family_is_refused() {
+        // Un draft de otra familia no comparte tokenizador: solo daría rechazos.
+        assertFalse(ModelPresets.isCompatibleDraft(
+            "gemma-2-2b-it-q4_k_m.gguf", "qwen2.5-0.5b-draft-q4_k_m.gguf"))
+    }
+
+    @Test fun a_file_that_does_not_say_draft_is_not_a_draft() {
+        assertFalse(ModelPresets.isCompatibleDraft(
+            "qwen2.5-7b-instruct-q4_k_m.gguf", "qwen2.5-0.5b-instruct-q4_k_m.gguf"))
+    }
+
+    @Test fun nulls_are_not_a_draft() {
+        assertFalse(ModelPresets.isCompatibleDraft(null, "x-draft.gguf"))
+        assertFalse(ModelPresets.isCompatibleDraft("x.gguf", null))
     }
 }

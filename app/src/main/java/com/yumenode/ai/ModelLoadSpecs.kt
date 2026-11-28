@@ -48,6 +48,10 @@ internal object ModelLoadSpecs {
         loraScale: Float = 1.0f,
         slotSavePath: String? = null,
         jinja: Boolean = true,
+        /** GGUF «draft» para decodificación especulativa (misma familia y tokenizador). */
+        draftPath: String? = null,
+        draftMax: Int = 4,
+        draftMin: Int = 0,
     ): ModelParameters {
         val params = ModelParameters()
             .setModel(path)
@@ -88,6 +92,18 @@ internal object ModelLoadSpecs {
         // Herramientas nativas: el servidor embebido exige el motor de plantillas jinja para
         // aceptar `tools` (si no, rechaza la petición con "requires --jinja flag").
         if (jinja) params.enableJinja()
+        // Reranker: llama.cpp exige activarlo al cargar; se detecta por el nombre del fichero, que
+        // es lo único que sabemos sin abrir metadatos («bge-reranker…», «…-rerank.gguf»).
+        val fileName = File(path).name.lowercase()
+        if (fileName.contains("rerank")) params.enableReranking()
+        // Decodificación especulativa: si hay un draft emparejado, se usa.
+        draftPath?.let { d ->
+            if (File(d).isFile) {
+                params.setModelDraft(d)
+                params.setDraftMax(draftMax)
+                params.setDraftMin(draftMin)
+            }
+        }
         // Slots: directorio donde guardar/restaurar el estado del KV (reanudar sin re-prefill).
         slotSavePath?.let { params.setSlotSavePath(it) }
         // Multimodal: sin el proyector de visión el gguf no acepta imágenes.

@@ -227,6 +227,32 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
 ### Verified
 - `/tokenize` y `/detokenize` ida y vuelta con el Qwen2.5; `tools/api-smoke.sh` **20/20**.
 
+### Added (`/v1/rerank` y draft model)
+- **`POST /v1/rerank`** (`/rerank` también): `{query, documents, top_n?}` → documentos ordenados por
+  relevancia, con `relevance_score` (logit del motor) y `score` (sigmoide, 0..1, que es lo que esperan
+  muchos clientes). El cargador activa el reranking solo si el fichero parece un reranker
+  (`bge-reranker`, `*-rerank`).
+- **Decodificación especulativa (draft model)**: si en `models/` hay un GGUF con `draft` en el nombre
+  y **de la misma familia** que el modelo cargado, se usa como draft (`setModelDraft`, `draft_max`).
+  Regla de emparejamiento en `ModelPresets.isCompatibleDraft`, con tests: un draft de otra familia no
+  comparte tokenizador y solo daría rechazos, así que se ignora.
+
+### Added (catálogo de modelos)
+- **Tres modelos abliterados** (sin rechazos aprendidos), con URL y tamaño **verificados con HEAD** en
+  los dos mirrors: Qwen2.5 3B Abliterated Q4_K_M (2,10 GB), Huihui Qwen3.5 2B Abliterated Q4_K_M
+  (1,27 GB, con razonamiento) y Hermes 3 Llama 3.2 3B Abliterated Q4_K_M (2,02 GB).
+
+### Fixed (catálogo)
+- **Tamaños que no coincidían con el fichero real**, comprobando las 29 entradas con HEAD:
+  `qwen-3-4b-litert` declaraba 2,66 GB cuando el fichero pesa **2,27 GB** — una descarga completa se
+  habría marcado como corrupta y el modelo nunca habría estado disponible. Corregidos también
+  `lfm-2.5-1.2b`, `granite-4.0-micro` y `ministral-3-8b` (diferencias de KB, alineadas al byte real).
+
+### Verified
+- `/v1/rerank` con `bge-reranker-v2-m3` en el teléfono: «¿qué es el KV cache?» → KV cache **0,788**,
+  receta **0,000**, `top_n` respetado.
+- 25 de 29 entradas del catálogo verificadas contra el servidor; 4 corregidas.
+
 ## [1.4.21] - 2026-11-28
 
 ### Added

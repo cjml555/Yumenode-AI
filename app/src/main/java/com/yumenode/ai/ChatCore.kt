@@ -305,6 +305,21 @@ object ChatCore {
     fun supportsJsonSchema(): Boolean = llama != null
 
     /**
+     * Rerank: ordena [documents] por relevancia respecto a [query]. Necesita un modelo cargado con
+     * reranking activado (el cargador lo hace solo si el fichero parece un reranker).
+     *
+     * Devuelve pares (documento, puntuación) tal cual los da el motor; el orden de los índices lo
+     * resuelve la capa de API.
+     */
+    suspend fun rerank(query: String, documents: List<String>): List<Pair<String, Float>> =
+        withContext(Dispatchers.IO) {
+            val lm = llama ?: throw IllegalStateException("No hay modelo GGUF cargado")
+            if (documents.isEmpty()) return@withContext emptyList()
+            // El binding devuelve su propio Pair (getKey/getValue); se normaliza a kotlin.Pair.
+            lm.rerank(true, query, *documents.toTypedArray()).map { it.key to it.value }
+        }
+
+    /**
      * Tokeniza texto con el tokenizador **del modelo cargado**. No es decorativo: es la única forma
      * de saber cuántos tokens ocupa un prompt de verdad —la app estima con 4 caracteres por token,
      * que en español y en código se queda corto— y de depurar plantillas.

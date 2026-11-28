@@ -111,6 +111,23 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
 
     // ── carga GGUF (llama.cpp) ──
 
+    /**
+     * Busca un GGUF «draft» emparejado con el modelo: mismo directorio, nombre con `draft` y **misma
+     * familia** (un draft de otra familia no comparte tokenizador y solo añade errores). Si no hay
+     * ninguno, se carga sin decodificación especulativa — nunca se adivina.
+     */
+    private fun draftFor(modelPath: String): String? {
+        val m = File(modelPath)
+        val candidato = m.parentFile?.listFiles { f ->
+            f.isFile && f.name.endsWith(".gguf", true) &&
+                ModelPresets.isCompatibleDraft(m.name, f.name)
+        }?.firstOrNull()
+        if (candidato != null) {
+            android.util.Log.i("YumenodeDraft", "draft emparejado: ${candidato.name} para ${m.name}")
+        }
+        return candidato?.absolutePath
+    }
+
     private fun loadGguf(path: String, backendName: String, thinking: Boolean) {
         host.enableLlamaLog()
         val cpus = InferConfig.threads(host.activity)
@@ -132,6 +149,7 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
             loraPath = host.chatLoraPath,
             loraScale = host.chatLoraScale,
             slotSavePath = File(host.activity.filesDir, "slots").apply { mkdirs() }.absolutePath,
+            draftPath = draftFor(path),
         )
         val m = LlamaModel(params)
         val vok = try { m.supportsVision() } catch (_: Throwable) { false }

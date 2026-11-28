@@ -139,6 +139,11 @@ class ApiServer(
 
         when {
             method == "GET" && (path == "/health" || path == "/") -> respondJson(s, 200, healthJson())
+            // ---- Rerank: ordenar documentos por relevancia a una consulta ----
+            method == "POST" && (path == "/v1/rerank" || path == "/rerank") -> {
+                if (role != Role.CHAT) { wrongRole(s, path, "chat"); return }
+                rerank(s, body)
+            }
             // ---- Tokenizador del modelo: cuántos tokens ocupa algo, y la vuelta ----
             method == "POST" && path == "/tokenize" -> {
                 if (role != Role.CHAT) { wrongRole(s, "/tokenize", "chat"); return }
@@ -210,6 +215,78 @@ class ApiServer(
     }
 
     /** This instance's status. Both roles each report readiness of their own type of model. */
+    /**
+     * `/v1/rerank`: `{query, documents:[…], top_n?}` → documentos ordenados por relevancia.
+     * Necesita un modelo reranker cargado (bge-reranker y similares).
+     */
+    private fun rerank(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+        if (req == null) {
+            respondJson(s, 400, OpenAiApi.error("Invalid JSON body", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        val query = req.optString("query").ifEmpty { req.optString("query_text") }
+        val docsArr = req.optJSONArray("documents") ?: req.optJSONArray("docs")
+        if (query.isEmpty() || docsArr == null || docsArr.length() == 0) {
+            respondJson(s, 400, OpenAiApi.error(
+                "faltan query y documents: sin consulta o sin documentos no hay nada que ordenar",
+                OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        if (!ChatCore.isReady()) {
+            respondJson(s, 409, OpenAiApi.error("no hay modelo cargado", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        val documentos = (0 until docsArr.length()).mapNotNull { i ->
+            when (val d = docsArr.opt(i)) {
+                is String -> d
+                is JSONObject -> d.optString("text").ifEmpty { null }
+                else -> null
+            }
+        }
+        if (documentos.isEmpty()) {
+            respondJson(s, 400, OpenAiApi.error(
+                "documents debe ser una lista de textos", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
+        }
+        served++
+        lastRequest = "#$served · rerank · $query"
+        val pares = runCatching { runBlocking { ChatCore.rerank(query, documentos) } }.getOrElse { e ->
+            val msg = e.message ?: e.javaClass.simpleName
+            val noRerank = msg.contains("rerank", true) || msg.contains("pooling", true) ||
+                msg.contains("classif", true)
+            respondJson(
+                s, if (noRerank) 400 else 500,
+                OpenAiApi.error(
+                    if (noRerank) "$msg — el modelo cargado no sirve para rerank; carga un reranker (bge-reranker, jina-reranker…)"
+                    else msg,
+                    if (noRerank) OpenAiApi.ErrorType.INVALID_REQUEST else OpenAiApi.ErrorType.SERVER,
+                ),
+            )
+            return
+        }
+        // El motor puede devolver los pares en el orden en que se enviaron o ya ordenados; se
+        // reconstruye el índice por texto para no mentir con las posiciones.
+        val usados = HashSet<Int>()
+        val filas = pares.mapNotNull { (doc, score) ->
+            val idx = documentos.indexOfFirst { it == doc && it !in usados.map { i -> documentos[i] } }
+            val real = if (idx >= 0) idx else documentos.indexOf(doc).takeIf { it >= 0 }
+            if (real != null) usados.add(real)
+            JSONObject()
+                .put("index", real ?: -1)
+                .put("document", doc)
+                // El motor da logits (pueden ser negativos). Se exponen los dos: el crudo tal cual
+                // y el normalizado con sigmoide, que es lo que esperan muchos clientes (0..1).
+                .put("relevance_score", score.toDouble())
+                .put("score", 1.0 / (1.0 + Math.exp(-score.toDouble())))
+        }.sortedByDescending { it.getDouble("relevance_score") }
+        val topN = if (req.has("top_n")) req.optInt("top_n").coerceIn(1, filas.size.coerceAtLeast(1)) else filas.size
+        respondJson(s, 200, JSONObject()
+            .put("object", "list")
+            .put("model", ChatCore.modelName ?: "")
+            .put("results", JSONArray().apply { filas.take(topN).forEach { put(it) } }))
+    }
+
     /**
      * `/tokenize`: `{content, add_special?, with_pieces?}` → `{tokens, count}` con el tokenizador
      * del modelo. Sirve para saber el tamaño real de un prompt antes de mandarlo.
