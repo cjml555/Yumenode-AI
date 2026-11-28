@@ -242,6 +242,10 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   los dos mirrors: Qwen2.5 3B Abliterated Q4_K_M (2,10 GB), Huihui Qwen3.5 2B Abliterated Q4_K_M
   (1,27 GB, con razonamiento) y Hermes 3 Llama 3.2 3B Abliterated Q4_K_M (2,02 GB).
 
+- **Tres Qwen2.5 Coder** (0.5B / 1.5B / 3B Instruct Q4_K_M, repos oficiales de Qwen) para `/infill`:
+  son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
+  la app y pidiéndole una función a medias → «return a + b».
+
 ### Fixed (catálogo)
 - **Tamaños que no coincidían con el fichero real**, comprobando las 29 entradas con HEAD:
   `qwen-3-4b-litert` declaraba 2,66 GB cuando el fichero pesa **2,27 GB** — una descarga completa se
