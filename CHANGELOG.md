@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-28
+
+**Hito: la API local deja de ser «compatible con OpenAI» de nombre y pasa a serlo de hecho.**
+Tool calling lo produce la plantilla del modelo; `logprobs` existe en las dos formas y también en
+streaming; el KV se guarda y se reanuda con 12,7× de ventaja medida; el servidor tiene sesgos,
+samplers, presets por familia, varias respuestas, infill y su propia pantalla. Y la navegación de la
+app pasa a cuatro raíces con pila real, rastro y «atrás» predecible.
+
 ### Added
 - **`logprobs`** en `/v1/chat/completions` (`logprobs: true` + `top_logprobs: N`) y en
   `/v1/completions` (`logprobs: N`), con el formato exacto del estándar: `content[]` con
