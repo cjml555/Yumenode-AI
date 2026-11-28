@@ -56,6 +56,9 @@ object ChatCore {
 
     /** Whether model supports image input (currently API text-only, kept for future multimodal interface) */
     @Volatile var visionOk = false
+
+    /** El .litertlm cargado sabe razonar (la API lo activa salvo que el cliente lo apague). */
+    @Volatile private var liteRtThinking = false
         private set
 
     /** Whether currently generating (UI avoids accordingly, don't fight API for the same KV slot) */
@@ -76,13 +79,26 @@ object ChatCore {
 
     /** LiteRT conversation cache: the client resends full history each round; if it matches, reuse the
  * conversation, saving repeated prefill. */
-    private class Cached(val prior: List<Msg>, val sys: String, val conv: Conversation)
+    private class Cached(
+        val prior: List<Msg>,
+        val sys: String,
+        /** Ajustes con los que se creó: si cambian, la conversación no sirve. */
+        val firma: String,
+        val conv: Conversation,
+    )
     private var cache: Cached? = null
 
-    fun attachLiteRt(eng: Engine, name: String, vision: Boolean, backend: String = "LiteRT-LM") {
+    fun attachLiteRt(
+        eng: Engine,
+        name: String,
+        vision: Boolean,
+        backend: String = "LiteRT-LM",
+        thinkingSupported: Boolean = false,
+    ) {
         clearCache()
         engine = eng
         llama = null
+        liteRtThinking = thinkingSupported
         modelName = name
         backendLabel = backend
         visionOk = vision
@@ -162,6 +178,8 @@ object ChatCore {
         /** `logit_bias` de OpenAI tal cual ({"token_id": sesgo}) en JSON. */
         val logitBias: String? = null,
         val topNSigma: Float? = null,
+        /** `reasoning_effort:"none"` (o `thinking:false`) apaga el razonamiento en LiteRT. */
+        val thinking: Boolean? = null,
     )
 
     suspend fun generate(
@@ -186,7 +204,7 @@ object ChatCore {
         try {
             withContext(Dispatchers.IO) {
                 val eng = engine
-                if (eng != null) runLiteRt(eng, messages, temperature, maxTokens, onDelta)
+                if (eng != null) runLiteRt(eng, messages, temperature, maxTokens, opts, onDelta)
                 else {
                     val lm = llama ?: throw IllegalStateException("未加载对话模型")
                     runGguf(lm, messages, temperature, maxTokens, onDelta, jsonSchema, opts, onLogprob, onAnswerToken)
@@ -406,6 +424,7 @@ object ChatCore {
         messages: List<Msg>,
         temperature: Float?,
         maxTokens: Int?,
+        opts: GenOptions,
         onDelta: (String) -> Unit,
     ): String {
         val sys = messages.filter { it.role == "system" }.joinToString("\n") { it.text }.trim()
@@ -414,7 +433,16 @@ object ChatCore {
         val last = turns.last()
         val prior = turns.dropLast(1)
 
-        val conv = cache?.takeIf { it.prior == prior && it.sys == sys }?.conv ?: run {
+        // Los ajustes salen de la petición y del preset de la familia, no de constantes: antes el
+        // camino de la API ignoraba top_k/top_p/seed y el razonamiento del modelo.
+        val preset = ModelPresets.presetFor(modelName)
+        val effTopK = opts.topK ?: preset.topK
+        val effTopP = (opts.topP ?: preset.topP).toDouble()
+        val effTemp = (temperature ?: preset.temperature).toDouble()
+        val effSeed = opts.seed ?: (System.nanoTime() and 0x7FFFFFFF).toInt()
+        val razona = opts.thinking ?: liteRtThinking
+        val firma = "k=$effTopK|p=$effTopP|t=$effTemp|s=$effSeed|r=$razona|m=$maxTokens"
+        val conv = cache?.takeIf { it.prior == prior && it.sys == sys && it.firma == firma }?.conv ?: run {
             clearCache()
             val initial = ArrayList<Message>()
             prior.forEach { m ->
@@ -425,30 +453,75 @@ object ChatCore {
                     systemInstruction = if (sys.isEmpty()) null else Contents.of(sys),
                     initialMessages = initial,
                     samplerConfig = SamplerConfig(
-                        topK = 40,
-                        topP = 0.95,
-                        temperature = (temperature ?: 0.7f).toDouble(),
-                        seed = (System.nanoTime() and 0x7FFFFFFF).toInt(),
+                        topK = effTopK,
+                        topP = effTopP,
+                        temperature = effTemp,
+                        seed = effSeed,
                     ),
-                    thinkingConfig = ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0),
+                    // Presupuesto -1 = sin límite (lo mismo que la UI cuando el ajuste es 0).
+                    // Con 0 el motor cierra el razonamiento al instante y el modelo no escribe nada.
+                    thinkingConfig = ThinkingConfig(
+                        enableThinking = razona,
+                        thinkingTokenBudget = if (razona) -1 else 0,
+                    ),
                     maxOutputToken = maxTokens,
                 )
-            ).also { cache = Cached(prior, sys, it) }
+            ).also { cache = Cached(prior, sys, firma, it) }
         }
+        android.util.Log.i(
+            "YumenodeSampling",
+            "litert: top_k=$effTopK top_p=$effTopP temp=$effTemp seed=$effSeed thinking=$razona",
+        )
 
         val sb = StringBuilder()
+        // Aquí estaba el segundo cerrojo: la llamada volvía a forzar el razonamiento a false con
+        // presupuesto 0, así que un modelo de razonamiento contestaba con el canal vacío.
         val flow: Flow<Message> = conv.sendMessageAsync(
             last.text,
-            thinkingConfig = ThinkingConfig(enableThinking = false, thinkingTokenBudget = 0),
+            thinkingConfig = ThinkingConfig(
+                enableThinking = razona,
+                thinkingTokenBudget = if (razona) -1 else 0,
+            ),
         )
-        flow.collect { msg ->
-            if (cancelFlag) throw InterruptedException("cancelled")
-            val delta = mergeStream(sb.toString(), messageText(msg))
-            if (delta.length > sb.length) {
-                val add = delta.substring(sb.length)
-                sb.setLength(0); sb.append(delta)
-                onDelta(add)
+        // El motor no acepta cadenas de parada: se cortan aquí, en el texto, y se detiene la
+        // generación — es lo que promete la API cuando el cliente manda `stop`.
+        val stops = opts.stop.filter { it.isNotEmpty() }
+        var vistos = 0
+        try {
+            flow.collect { msg ->
+                if (cancelFlag) throw InterruptedException("cancelled")
+                // Diagnóstico: con modelos de razonamiento el texto puede no venir en `contents`.
+                if (vistos < 3) {
+                    vistos++
+                    android.util.Log.d(
+                        "YumenodeLiteRt",
+                        "msg#$vistos partes=${msg.contents.contents.size} " +
+                            "canales=${msg.channels.mapValues { it.value.length }} " +
+                            "texto=${messageText(msg).length} tools=${msg.toolCalls.size}",
+                    )
+                }
+                val delta = mergeStream(sb.toString(), messageText(msg))
+                if (delta.length > sb.length) {
+                    val previo = sb.length
+                    var add = delta.substring(previo)
+                    sb.setLength(0); sb.append(delta)
+                    var corte = -1
+                    for (st in stops) {
+                        val i = delta.indexOf(st)
+                        if (i in 0 until (if (corte < 0) delta.length else corte)) corte = i
+                    }
+                    if (corte >= 0) {
+                        val hasta = corte.coerceAtLeast(previo)
+                        add = delta.substring(previo, hasta)
+                        sb.setLength(0); sb.append(delta.substring(0, corte))
+                        if (add.isNotEmpty()) onDelta(add)
+                        throw Cancelled
+                    }
+                    if (add.isNotEmpty()) onDelta(add)
+                }
             }
+        } catch (_: Cancelled) {
+            // parada pedida por el cliente
         }
         return sb.toString()
     }

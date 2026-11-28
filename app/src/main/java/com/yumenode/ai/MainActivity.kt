@@ -2528,7 +2528,16 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
 
 
     // ================= ModelLoadHost required overrides =================
-    override val appCacheDir: File get() = File(getExternalFilesDir(null), "ai")
+    /**
+     * Directorio de caché para el motor LiteRT. **Tiene que existir**: el motor valida la ruta y
+     * rechaza la creación con «invalid argument cache directory» si no está creada. Además
+     * `getExternalFilesDir(null)` puede devolver null (almacenamiento no montado), así que se cae
+     * al caché interno en vez de construir `File(null, "ai")`.
+     */
+    override val appCacheDir: File
+        get() = (getExternalFilesDir(null) ?: cacheDir).let { base ->
+            File(base, "ai").apply { if (!isDirectory) mkdirs() }
+        }
 
     override val chatEmbPooling: String
         get() = chatPrefs().getString(KEY_CHAT_EMB_POOLING, "mean") ?: "mean"

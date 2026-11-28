@@ -782,6 +782,23 @@ class ApiServer(
             busy(s, "The model is busy with another request. Retry shortly.")
             return
         }
+        // LiteRT-LM no puede restringir por esquema, devolver probabilidades ni ejecutar herramientas.
+        // Decirlo es mejor que tragárselo: el cliente sabría que pidió algo que no recibió.
+        if (!ChatCore.supportsJsonSchema()) {
+            val pidio = when {
+                (req.optJSONArray("tools")?.length() ?: 0) > 0 -> "tools"
+                ToolCalling.responseFormatSchema(req) != null -> "response_format"
+                (req.opt("logprobs") as? Boolean) == true ||
+                    (req.opt("logprobs") as? Number)?.toInt()?.let { it > 0 } == true -> "logprobs"
+                else -> null
+            }
+            if (pidio != null) {
+                respondJson(s, 400, OpenAiApi.error(
+                    "$pidio no está disponible con modelos .litertlm: carga un .gguf para esa función",
+                    OpenAiApi.ErrorType.INVALID_REQUEST))
+                return
+            }
+        }
 
         val stream = req.optBoolean("stream", false)
         val wantsLogprobs = (req.opt("logprobs") as? Boolean) == true

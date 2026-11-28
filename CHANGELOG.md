@@ -246,6 +246,22 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Fixed (LiteRT-LM)
+- **`failed to create engine: invalid argument cache directory`**: el directorio de caché del motor
+  apuntaba a `getExternalFilesDir(null)/ai` y **nunca se creaba** (y podía ser `File(null, "ai")` si
+  el almacenamiento externo no estaba montado). Ahora se crea y hay respaldo al caché interno; el
+  modelo carga con la ruta real.
+- **El camino de la API ignoraba el muestreo**: `top_k`/`top_p`/`seed` estaban fijos en 40/0,95/al azar.
+  Ahora salen de la petición y del preset de la familia (verificado: `top_k=5 top_p=0.5 seed=42`).
+- **El razonamiento se forzaba a `false` en dos sitios** (config de conversación y `sendMessageAsync`)
+  con presupuesto 0. Ahora respeta `thinking`, `reasoning_effort` y el presupuesto `-1`.
+- **`stop` en LiteRT**: el motor no acepta cadenas de parada; se cortan en el texto y se detiene la
+  generación (verificado: «uno dos tres…» con `stop=["tres"]` → «uno dos »).
+- **Parámetros imposibles en LiteRT** (`tools`, `response_format`, `logprobs`) ahora responden 400
+  explicando que hace falta un `.gguf`, en vez de ignorarse en silencio.
+- Retirado del catálogo **LFM 2.5 1.2B Thinking**: carga pero no produce texto (ni por UI ni por API;
+  verificado con qwen3-0.6b como control). No se deja una ficha que descarga 700 MB para nada.
+
 ### Added (compatible con Ollama)
 - **Protocolo de Ollama** bajo `/api/*`, para que Open WebUI y los SDK de Ollama usen el teléfono sin
   adaptador: `/api/version`, `/api/tags` (los GGUF del disco con familia, parámetros y cuantización),

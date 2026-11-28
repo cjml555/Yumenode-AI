@@ -194,6 +194,12 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
 
     private fun loadLiteRt(path: String, backendName: String, thinking: Boolean) {
         val gpuWanted = ModelLoadDecision.wantsGpu(backendName)
+        // Cinturón y tirantes: el motor rechaza la carga si el directorio no existe.
+        val cacheDir = host.appCacheDir.apply { mkdirs() }
+        if (!cacheDir.isDirectory) {
+            android.util.Log.e("YumenodeLiteRt", "caché no utilizable: ${cacheDir.absolutePath}")
+        }
+        android.util.Log.i("YumenodeLiteRt", "cargando con caché en ${cacheDir.absolutePath}")
         var usedBackendName = backendName
         val vok = host.probeVision(path)
         val cfg = ModelLoadSpecs.engineConfig(
@@ -202,7 +208,7 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
             gpuWanted = gpuWanted,
             visionOk = vok,
             maxImages = AttachmentHandler.MAX_ATTACH,
-            cacheDir = host.appCacheDir.absolutePath,
+            cacheDir = cacheDir.absolutePath,
         )
         val eng: Engine = try {
             val g = Engine(cfg)
@@ -220,7 +226,7 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
                     maxTokens = host.chatParams.ctx(),
                     visionOk = vok,
                     maxImages = AttachmentHandler.MAX_ATTACH,
-                    cacheDir = host.appCacheDir.absolutePath,
+                    cacheDir = cacheDir.absolutePath,
                 )
             )
             cpu.initialize()
@@ -234,6 +240,7 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
             ChatCore.attachLiteRt(
                 eng, path.substringAfterLast('/'), vok,
                 backend = "LiteRT-LM " + usedBackendName,
+                thinkingSupported = host.probeThinking(path),
             )
             ChatCore.setGpuPriority(host.prefBool(KEY_GPU_PRIORITY, false))
             host.modelSupportsThinking = host.probeThinking(path)

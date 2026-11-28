@@ -349,15 +349,6 @@ object ModelDownloader {
             supportsVision = false,
             supportsThinking = true
         ),
-        "lfm-2.5-1.2b-thinking-litert.litertlm" to ModelInfo(
-            name = "LFM 2.5 1.2B Thinking LiteRT",
-            descriptionRes = R.string.md_025,
-            url = "$HF_MIRROR/litert-community/LFM2.5-1.2B-Thinking/resolve/main/LFM2.5-1.2B-Thinking_int4.litertlm",
-            sizeBytes = 736_083_968L,
-            format = ModelFormat.LITERTLM,
-            supportsVision = false,
-            supportsThinking = true
-        ),
         "minicpm5-2b-litert.litertlm" to ModelInfo(
             name = "MiniCPM5 2B LiteRT",
             descriptionRes = R.string.md_026,

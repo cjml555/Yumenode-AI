@@ -31,6 +31,14 @@ object SamplingParams {
             topK = req.optIntOrNull("top_k")?.coerceAtLeast(0),
             minP = req.optDoubleOrNull("min_p")?.let { it.coerceIn(0.0, 1.0).toFloat() },
             seed = req.optIntOrNull("seed"),
+            // OpenAI no tiene campo de razonamiento: `reasoning_effort:"none"` lo apaga y el extra
+            // `thinking` lo enciende/apaga explícitamente (solo LiteRT lo usa).
+            thinking = when {
+                req.has("thinking") -> req.optBoolean("thinking")
+                req.optString("reasoning_effort").equals("none", true) -> false
+                req.optString("reasoning_effort").isNotEmpty() -> true
+                else -> null
+            },
             stop = stopSequences(req.opt("stop")),
             frequencyPenalty = req.optDoubleOrNull("frequency_penalty")
                 ?.let { it.coerceIn(-2.0, 2.0).toFloat() },
