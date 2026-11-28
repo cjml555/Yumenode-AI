@@ -44,7 +44,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arreglado, con descargas reales de 14–16 MB. En el APK:
   `aapt2 dump xmltree --file AndroidManifest.xml | grep foregroundServiceType` → `0x00000001`.
 
-## [1.4.22] - 2026-11-28
 
 ### Added
 - **Tool calling nativo**: las peticiones con `tools` se atienden primero con la plantilla de
