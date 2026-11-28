@@ -341,6 +341,71 @@ else
   bad "/v1/rerank" "esperaba 200 con results o 400 explicando rerank, vi $code"
 fi
 
+# ---------------------------------------------------------------- Anthropic y Responses
+head1 "Anthropic (/v1/messages)"
+
+code=$(curl -sS -m 300 -o "$TMP/an.json" -w '%{http_code}' -X POST "$BASE/v1/messages" \
+  -H 'Content-Type: application/json' -H 'anthropic-version: 2023-06-01' \
+  -d '{"model":"x","max_tokens":30,"system":"Eres breve.","messages":[{"role":"user","content":"Di solo: hola"}]}' 2>/dev/null)
+if [ "$code" = "200" ] && py "
+import json
+d=json.load(open('$TMP/an.json'))
+c=d.get('content') or []
+exit(0 if d.get('type')=='message' and d.get('stop_reason') and c and c[0].get('type')=='text' and (d.get('usage') or {}).get('input_tokens') else 1)
+"; then
+  ok "/v1/messages (bloques + usage)"
+else
+  bad "/v1/messages" "http=$code"
+fi
+
+code=$(curl -sS -m 300 -o "$TMP/ans.txt" -w '%{http_code}' -X POST "$BASE/v1/messages" \
+  -H 'Content-Type: application/json' -d '{"model":"x","max_tokens":20,"stream":true,"messages":[{"role":"user","content":"Di hola."}]}' 2>/dev/null)
+if [ "$code" = "200" ] && grep -q "event: message_start" "$TMP/ans.txt" && grep -q "event: message_stop" "$TMP/ans.txt" \
+   && grep -q "content_block_delta" "$TMP/ans.txt"; then
+  ok "/v1/messages stream (message_start … message_stop)"
+else
+  bad "/v1/messages stream" "http=$code"
+fi
+
+code=$(curl -sS -m 300 -o "$TMP/ant.json" -w '%{http_code}' -X POST "$BASE/v1/messages" -H 'Content-Type: application/json' -d '{
+  "model":"x","max_tokens":120,
+  "messages":[{"role":"user","content":"Que tiempo hace en Toluca? usa la herramienta."}],
+  "tools":[{"name":"get_weather","description":"Clima","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}' 2>/dev/null)
+if [ "$code" = "200" ] && py "
+import json
+d=json.load(open('$TMP/ant.json'))
+tu=[b for b in (d.get('content') or []) if b.get('type')=='tool_use']
+exit(0 if d.get('stop_reason')=='tool_use' and tu and tu[0].get('name')=='get_weather' and isinstance(tu[0].get('input'),dict) else 1)
+"; then
+  ok "/v1/messages con tools (input_schema -> tool_use)"
+else
+  bad "/v1/messages con tools" "http=$code"
+fi
+
+head1 "Responses (/v1/responses)"
+code=$(curl -sS -m 300 -o "$TMP/rs.json" -w '%{http_code}' -X POST "$BASE/v1/responses" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"x","instructions":"Eres breve.","input":"Di solo: hola","max_output_tokens":20}' 2>/dev/null)
+if [ "$code" = "200" ] && py "
+import json
+d=json.load(open('$TMP/rs.json'))
+o=d.get('output') or []
+c=(o[0].get('content') if o else []) or []
+exit(0 if d.get('object')=='response' and d.get('status')=='completed' and c and c[0].get('type')=='output_text' and (d.get('usage') or {}).get('total_tokens') else 1)
+"; then
+  ok "/v1/responses (output_text + usage)"
+else
+  bad "/v1/responses" "http=$code"
+fi
+
+code=$(curl -sS -m 300 -o "$TMP/rss.txt" -w '%{http_code}' -X POST "$BASE/v1/responses" \
+  -H 'Content-Type: application/json' -d '{"model":"x","input":"Di hola.","max_output_tokens":20,"stream":true}' 2>/dev/null)
+if [ "$code" = "200" ] && grep -q "event: response.created" "$TMP/rss.txt" && grep -q "event: response.completed" "$TMP/rss.txt"; then
+  ok "/v1/responses stream (created … completed)"
+else
+  bad "/v1/responses stream" "http=$code"
+fi
+
 # ---------------------------------------------------------------- contadores de entrada
 head1 "Tokens de entrada"
 

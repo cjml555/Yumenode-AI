@@ -246,6 +246,18 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (Anthropic y Responses)
+- **`POST /v1/messages`** (API de Anthropic): Claude Code y el SDK de Anthropic apuntando al teléfono.
+  `system` aparte, contenido por bloques (`text`, `tool_use`, `tool_result`), herramientas con
+  `input_schema`, `stop_reason` (`end_turn` / `max_tokens` / `tool_use`) y `usage` con `input_tokens` y
+  `output_tokens`. Streaming SSE con el orden de Anthropic (`message_start`, `ping`,
+  `content_block_start/delta/stop`, `message_delta`, `message_stop`) y `input_json_delta` para las
+  herramientas.
+- **`POST /v1/responses`** (API de Responses): `input` como texto o lista de mensajes, `instructions`
+  como sistema, salida en `output[].content[]` con `output_text`, `usage` con los tres contadores y
+  streaming con `response.created`, `output_item.added`, `output_text.delta/done` y
+  `response.completed`. Las herramientas de esta API **todavía no** se traducen.
+
 ### Added (contadores de tokens de entrada)
 - **`/v1/chat/completions/input_tokens`**, **`/v1/responses/input_tokens`** y
   **`/v1/messages/count_tokens`** (Anthropic): devuelven `{"input_tokens": N}` sin generar. Cuentan el

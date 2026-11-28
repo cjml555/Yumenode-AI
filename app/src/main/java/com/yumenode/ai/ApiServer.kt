@@ -198,6 +198,10 @@ class ApiServer(
                 if (role == Role.CHAT) inputTokens(s, body) else wrongRole(s, path, "chat")
             method == "POST" && path == "/v1/responses/input_tokens" ->
                 if (role == Role.CHAT) inputTokens(s, body) else wrongRole(s, path, "chat")
+            method == "POST" && path == "/v1/responses" ->
+                if (role == Role.CHAT) responses(s, body) else wrongRole(s, path, "chat")
+            method == "POST" && path == "/v1/messages" ->
+                if (role == Role.CHAT) anthropicMessages(s, body) else wrongRole(s, path, "chat")
             method == "POST" && path == "/v1/messages/count_tokens" ->
                 if (role == Role.CHAT) inputTokens(s, body, anthropic = true) else wrongRole(s, path, "chat")
             method == "POST" && path == "/v1/chat/completions" ->
@@ -814,6 +818,254 @@ class ApiServer(
         // Anthropic espera `input_tokens`; llama.cpp y la API de OpenAI, lo mismo. Un solo campo.
         respondJson(s, 200, JSONObject().put("input_tokens", n))
     }
+
+    /**
+     * `POST /v1/messages` (API de Anthropic): Claude Code y el SDK de Anthropic apuntando al teléfono.
+     *
+     * El `system` va aparte, el contenido son bloques y el final se cuenta con `stop_reason`. Se
+     * reutiliza la misma maquinaria de herramientas que el resto: instrucciones en el sistema y
+     * traducción de la llamada, con rescate si el modelo la escribe como texto.
+     */
+    /**
+     * `POST /v1/responses`: la API de Responses de OpenAI. Texto e instrucciones; las herramientas
+     * de esta API no se traducen todavía y se ignoran (se documenta en el CHANGELOG).
+     */
+    private fun responses(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+            ?: return respondJson(s, 400, ResponsesApi.error("cuerpo JSON inválido", "invalid_request_error"))
+        val mensajes = ResponsesApi.toMessages(req)
+        if (mensajes.none { it.role == "user" }) {
+            return respondJson(s, 400, ResponsesApi.error("input debe traer un mensaje de usuario", "invalid_request_error"))
+        }
+        if (!ChatCore.isReady()) {
+            return respondJson(s, 503, ResponsesApi.error("no hay modelo cargado en la app"))
+        }
+        if (ChatCore.busy) return busy(s, "The model is busy with another request. Retry shortly.")
+        val maxTokens = (req.opt("max_output_tokens") as? Number)?.toInt()?.takeIf { it > 0 }
+        val temperatura = (req.opt("temperature") as? Number)?.toFloat()
+        val opts = ChatCore.GenOptions(topP = (req.opt("top_p") as? Number)?.toFloat())
+        val id = "resp_" + System.nanoTime().toString(36) + (1000..9999).random()
+        val modelo = ChatCore.modelName ?: req.optString("model", "")
+        val stream = req.optBoolean("stream", false)
+        served++
+        lastRequest = "#$served · responses ${if (stream) "stream" else "once"} · " +
+            (mensajes.lastOrNull { it.role == "user" }?.text?.take(40) ?: "")
+
+        val uso = ChatCore.usageOf(mensajes, "")
+        val entrada = uso?.prompt ?: estimateTokens(mensajes.sumOf { it.text.length })
+
+        if (!stream) {
+            val texto = runCatching {
+                runBlocking { ChatCore.generate(mensajes, temperatura, maxTokens, onDelta = {}, opts = opts) }
+            }.getOrElse { e ->
+                return respondJson(s, 500, ResponsesApi.error(e.message ?: e.javaClass.simpleName))
+            }
+            val salida = ChatCore.usageOf(mensajes, texto)?.completion ?: estimateTokens(texto.length)
+            respondJson(s, 200, ResponsesApi.response(id, modelo, texto, entrada, salida))
+            return
+        }
+
+        val out = s.getOutputStream()
+        writeHead(out, 200, "text/event-stream")
+        var roto = false
+        fun evento(tipo: String, data: JSONObject) {
+            if (roto) return
+            try {
+                writeChunk(out, ResponsesApi.event(tipo, data))
+            } catch (_: Throwable) {
+                roto = true
+                ChatCore.requestCancel()
+            }
+        }
+        val acumulado = StringBuilder()
+        val itemId = "msg_" + id.removePrefix("resp_")
+        try {
+            evento("response.created", JSONObject()
+                .put("type", "response.created")
+                .put("response", ResponsesApi.skeleton(id, modelo, "in_progress")))
+            evento("response.output_item.added", JSONObject()
+                .put("type", "response.output_item.added")
+                .put("output_index", 0)
+                .put("item", JSONObject()
+                    .put("type", "message").put("id", itemId)
+                    .put("status", "in_progress").put("role", "assistant")
+                    .put("content", JSONArray())))
+            evento("response.content_part.added", JSONObject()
+                .put("type", "response.content_part.added")
+                .put("item_id", itemId).put("output_index", 0).put("content_index", 0)
+                .put("part", JSONObject().put("type", "output_text").put("text", "").put("annotations", JSONArray())))
+            runBlocking {
+                ChatCore.generate(mensajes, temperatura, maxTokens, onDelta = { trozo ->
+                    acumulado.append(trozo)
+                    evento("response.output_text.delta", JSONObject()
+                        .put("type", "response.output_text.delta")
+                        .put("item_id", itemId).put("output_index", 0).put("content_index", 0)
+                        .put("delta", trozo))
+                }, opts = opts)
+            }
+            val texto = acumulado.toString()
+            val salida = ChatCore.usageOf(mensajes, texto)?.completion ?: estimateTokens(texto.length)
+            evento("response.output_text.done", JSONObject()
+                .put("type", "response.output_text.done")
+                .put("item_id", itemId).put("output_index", 0).put("content_index", 0)
+                .put("text", texto))
+            evento("response.completed", JSONObject()
+                .put("type", "response.completed")
+                .put("response", ResponsesApi.response(id, modelo, texto, entrada, salida)))
+        } catch (e: Throwable) {
+            evento("response.failed", JSONObject()
+                .put("type", "response.failed")
+                .put("response", ResponsesApi.skeleton(id, modelo, "failed")
+                    .put("error", ResponsesApi.error(e.message ?: e.javaClass.simpleName))))
+        } finally {
+            runCatching { out.write("0\r\n\r\n".toByteArray()); out.flush() }
+        }
+    }
+
+    private fun anthropicMessages(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+        if (req == null) return anthropicError(s, 400, "invalid_request_error", "cuerpo JSON inválido")
+        val mensajes = AnthropicApi.toTurns(req)
+        if (mensajes.none { it.role == "user" }) {
+            return anthropicError(s, 400, "invalid_request_error", "messages debe traer un mensaje de usuario")
+        }
+        if (!ChatCore.isReady()) {
+            return anthropicError(s, 503, "api_error", "no hay modelo cargado en la app")
+        }
+        if (ChatCore.busy) return anthropicError(s, 429, "overloaded_error", "el modelo está ocupado")
+
+        val tools = AnthropicApi.parseTools(req)
+        val forzada = AnthropicApi.forcedTool(req)
+        val efectivos = if (tools.isEmpty()) mensajes else ToolCalling.normalize(mensajes) +
+            ChatCore.Msg("system", ToolCalling.instructions(tools, forzada))
+        val maxTokens = (req.opt("max_tokens") as? Number)?.toInt()?.takeIf { it > 0 }
+        val temperatura = (req.opt("temperature") as? Number)?.toFloat()
+        val paradas = req.optJSONArray("stop_sequences")
+            ?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+        val opts = ChatCore.GenOptions(
+            topP = (req.opt("top_p") as? Number)?.toFloat(),
+            topK = (req.opt("top_k") as? Number)?.toInt()?.takeIf { it > 0 },
+            stop = paradas,
+        )
+        val id = "msg_" + System.nanoTime().toString(36) + (1000..9999).random()
+        val modelo = ChatCore.modelName ?: req.optString("model", "")
+        val stream = req.optBoolean("stream", false)
+        served++
+        lastRequest = "#$served · anthropic ${if (stream) "stream" else "once"} · " +
+            (mensajes.lastOrNull { it.role == "user" }?.text?.take(40) ?: "")
+
+        if (!stream) {
+            val crudo = runCatching {
+                runBlocking { ChatCore.generate(efectivos, temperatura, maxTokens, onDelta = {}, opts = opts) }
+            }.getOrElse { e ->
+                return anthropicError(s, 500, "api_error", e.message ?: e.javaClass.simpleName)
+            }
+            respondJson(s, 200, anthropicRespuesta(id, modelo, crudo, tools, efectivos, req))
+            return
+        }
+
+        val out = s.getOutputStream()
+        writeHead(out, 200, "text/event-stream")
+        var roto = false
+        fun evento(tipo: String, data: JSONObject) {
+            if (roto) return
+            try {
+                writeChunk(out, AnthropicApi.event(tipo, data))
+            } catch (_: Throwable) {
+                roto = true
+                ChatCore.requestCancel()
+            }
+        }
+        val acumulado = StringBuilder()
+        val uso = ChatCore.usageOf(efectivos, "")
+        val entrada = uso?.prompt ?: estimateTokens(efectivos.sumOf { it.text.length })
+        try {
+            evento("message_start", AnthropicApi.messageStart(id, modelo, entrada))
+            evento("ping", JSONObject().put("type", "ping"))
+            evento("content_block_start", AnthropicApi.blockStart(0))
+            runBlocking {
+                ChatCore.generate(efectivos, temperatura, maxTokens, onDelta = { trozo ->
+                    acumulado.append(trozo)
+                    evento("content_block_delta", AnthropicApi.textDelta(0, trozo))
+                }, opts = opts)
+            }
+            evento("content_block_stop", AnthropicApi.blockStop(0))
+            val final = anthropicRespuesta(id, modelo, acumulado.toString(), tools, efectivos, req, soloClasificar = true)
+            // Si hubo llamada a herramienta, Anthropic la manda como un bloque aparte.
+            (0 until final.getJSONArray("content").length()).forEach { i ->
+                val bloque = final.getJSONArray("content").getJSONObject(i)
+                if (bloque.optString("type") == "tool_use") {
+                    val idx = i + 1
+                    evento("content_block_start", JSONObject()
+                        .put("type", "content_block_start")
+                        .put("index", idx)
+                        .put("content_block", JSONObject()
+                            .put("type", "tool_use")
+                            .put("id", bloque.optString("id"))
+                            .put("name", bloque.optString("name"))
+                            .put("input", JSONObject())))
+                    evento("content_block_delta", JSONObject()
+                        .put("type", "content_block_delta")
+                        .put("index", idx)
+                        .put("delta", JSONObject()
+                            .put("type", "input_json_delta")
+                            .put("partial_json", bloque.opt("input").toString())))
+                    evento("content_block_stop", AnthropicApi.blockStop(idx))
+                }
+            }
+            val salida = (final.optJSONObject("usage")?.optInt("output_tokens") ?: 0)
+            evento("message_delta", AnthropicApi.messageDelta(final.optString("stop_reason", "end_turn"), salida))
+            evento("message_stop", AnthropicApi.messageStop())
+        } catch (e: Throwable) {
+            evento("error", AnthropicApi.error("api_error", e.message ?: e.javaClass.simpleName))
+        } finally {
+            runCatching { out.write("0\r\n\r\n".toByteArray()); out.flush() }
+        }
+    }
+
+    /** Cuerpo de respuesta de Anthropic a partir de lo que devolvió el motor. */
+    private fun anthropicRespuesta(
+        id: String,
+        modelo: String,
+        crudo: String,
+        tools: List<ToolCalling.Tool>,
+        efectivos: List<ChatCore.Msg>,
+        req: JSONObject,
+        soloClasificar: Boolean = false,
+    ): JSONObject {
+        var texto = crudo
+        val llamadas = ArrayList<Pair<String, Pair<String, String>>>()
+        if (tools.isNotEmpty() && !soloClasificar) {
+            val parsed = ToolCalling.parseOutput(crudo)
+            val call = parsed.call ?: ToolCalling.salvageCall(crudo, tools)
+                ?.let { ToolCalling.Call(it.name, it.arguments) }
+            if (call != null) {
+                texto = parsed.answer.ifEmpty { "" }
+                llamadas.add("toolu_" + System.nanoTime().toString(36) to (call.name to call.arguments))
+            } else if (parsed.call == null) {
+                texto = parsed.answer
+            }
+        } else if (tools.isNotEmpty()) {
+            // En streaming solo hace falta saber si hubo llamada (el texto ya se emitió).
+            val parsed = ToolCalling.parseOutput(crudo)
+            val call = parsed.call ?: ToolCalling.salvageCall(crudo, tools)
+                ?.let { ToolCalling.Call(it.name, it.arguments) }
+            if (call != null) llamadas.add("toolu_" + System.nanoTime().toString(36) to (call.name to call.arguments))
+            texto = if (call != null) "" else parsed.answer
+        }
+        val uso = ChatCore.usageOf(efectivos, crudo)
+        val entrada = uso?.prompt ?: estimateTokens(efectivos.sumOf { it.text.length })
+        val salida = uso?.completion ?: estimateTokens(crudo.length)
+        val motivo = when {
+            llamadas.isNotEmpty() -> "tool_use"
+            ChatCore.stopReason == "length" -> "max_tokens"
+            else -> "end_turn"
+        }
+        return AnthropicApi.message(id, modelo, texto, llamadas, motivo, entrada, salida)
+    }
+
+    private fun anthropicError(s: Socket, code: Int, tipo: String, mensaje: String) =
+        respondJson(s, code, AnthropicApi.error(tipo, mensaje))
 
     private fun chatCompletions(s: Socket, body: ByteArray) {
         val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
