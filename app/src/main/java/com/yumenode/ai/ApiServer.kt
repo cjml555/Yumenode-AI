@@ -139,6 +139,14 @@ class ApiServer(
 
         when {
             method == "GET" && (path == "/health" || path == "/") -> respondJson(s, 200, healthJson())
+            // Métricas del motor (mismas que `llama-server /metrics`): timings, slots, caché.
+            method == "GET" && path == "/metrics" -> {
+                val m = if (role == Role.CHAT) ChatCore.metricsJson() else null
+                if (m == null) respondJson(s, 501, OpenAiApi.error(
+                    "Este servidor no tiene métricas nativas de llama.cpp (modelo LiteRT o de dibujo).",
+                    OpenAiApi.ErrorType.INVALID_REQUEST))
+                else respond(s, 200, "application/json; charset=utf-8", m.toByteArray(Charsets.UTF_8))
+            }
 
             method == "GET" && path == "/v1/models" -> respondJson(s, 200, modelsJson())
 
@@ -404,10 +412,13 @@ class ApiServer(
                 respondJson(s, 500, OpenAiApi.error(e.message ?: e.javaClass.simpleName, OpenAiApi.ErrorType.SERVER))
                 return
             }
+            // Cifras reales con el tokenizador del modelo; si no hay (LiteRT), heurística.
+            val u = ChatCore.usageOfPrompt(prompt, answer)
             val usage = JSONObject()
-                .put("prompt_tokens", estimateTokens(prompt.length))
-                .put("completion_tokens", estimateTokens(answer.length))
-                .put("total_tokens", estimateTokens(prompt.length + answer.length))
+                .put("prompt_tokens", u?.prompt ?: estimateTokens(prompt.length))
+                .put("completion_tokens", u?.completion ?: estimateTokens(answer.length))
+                .put("total_tokens", u?.let { it.prompt + it.completion }
+                    ?: estimateTokens(prompt.length + answer.length))
             respondJson(s, 200, OpenAiApi.textCompletion(id, model, created, answer, usage))
             return
         }
@@ -496,9 +507,11 @@ class ApiServer(
             return
         }
         val chars = texts.sumOf { it.length }
+        val counts = texts.map { ChatCore.countTokens(it) }
+        val exact = if (counts.all { it != null }) counts.sumOf { it!! } else null
         val usage = JSONObject()
-            .put("prompt_tokens", estimateTokens(chars))
-            .put("total_tokens", estimateTokens(chars))
+            .put("prompt_tokens", exact ?: estimateTokens(chars))
+            .put("total_tokens", exact ?: estimateTokens(chars))
         respondJson(s, 200, OpenAiApi.embeddings(ChatCore.modelName ?: "ponko", vectors, usage))
     }
 
@@ -620,10 +633,14 @@ class ApiServer(
                     if (fixed != null && ToolCalling.matchesTopType(fixed, wantType)) answer = fixed
                 }
             }
+            // Prompt contado con la plantilla del modelo ya aplicada (no la suma de mensajes).
+            val u = ChatCore.usageOf(effectiveMessages, finalRaw)
+            val promptChars = effectiveMessages.sumOf { it.text.length }
             val usage = JSONObject()
-                .put("prompt_tokens", estimateTokens(effectiveMessages.sumOf { it.text.length }))
-                .put("completion_tokens", estimateTokens(finalRaw.length))
-                .put("total_tokens", estimateTokens(effectiveMessages.sumOf { it.text.length } + finalRaw.length))
+                .put("prompt_tokens", u?.prompt ?: estimateTokens(promptChars))
+                .put("completion_tokens", u?.completion ?: estimateTokens(finalRaw.length))
+                .put("total_tokens", u?.let { it.prompt + it.completion }
+                    ?: estimateTokens(promptChars + finalRaw.length))
             val call = parsed?.call
             if (call != null) {
                 val calls = JSONArray().put(
@@ -656,8 +673,9 @@ class ApiServer(
         val wantUsage = req.optJSONObject("stream_options")?.optBoolean("include_usage") == true
         fun emitUsage() {
             if (!wantUsage) return
-            val pt = estimateTokens(effectiveMessages.sumOf { it.text.length })
-            val ct = estimateTokens(streamed.length)
+            val u = ChatCore.usageOf(effectiveMessages, streamed.toString())
+            val pt = u?.prompt ?: estimateTokens(effectiveMessages.sumOf { it.text.length })
+            val ct = u?.completion ?: estimateTokens(streamed.length)
             event(OpenAiApi.chatChunkUsage(id, model, created, pt, pt + ct))
         }
         try {

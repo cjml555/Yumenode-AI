@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`usage` real en la API**: `prompt_tokens`/`completion_tokens` se cuentan con el tokenizador
+  del modelo (`handleTokenize`), con el prompt **ya renderizado por la plantilla**, en lugar de
+  `caracteres / 4`. Medido en dispositivo: un prompt de 129 caracteres en chino son **89 tokens**
+  (la heurística decía 32) y `completion_tokens` de `"OK"` es 1. Si el modelo es LiteRT no hay
+  tokenizador y se mantiene la heurística.
+- **`GET /metrics`**: expone los contadores del motor embebido (`n_prompt_tokens_processed`,
+  `t_prompt_processing` en ms, `n_tokens_predicted`, slots con su `n_ctx`, y
+  `n_prompt_tokens_cached_total`). Con eso se mide de verdad la reutilización de prefijo:
+  en una prueba con prompt de 717 tokens, la segunda pasada sirvió **716 desde caché**.
+
 - `tools/anr-repro.sh`: reproduce de forma determinista el ANR que aparece con una descarga
   activa al cambiar a la pestaña Chat. Protocolo validado: instalación fría → abrir → pestaña
   «Modelos libres» → «Descargar modelo» → 4 s → pestaña Chat → 9 s → contar el ANR en logcat.

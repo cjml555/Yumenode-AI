@@ -83,6 +83,12 @@ La app puede servir el modelo de chat **cargado en el dispositivo** por HTTP, co
 formato OpenAI. Esto permite apuntar un agente local (OpenCode, Hermes, Codex, etc.)
 al modelo del teléfono:
 
+- `GET /metrics`: contadores del motor (`llama-server`): tokens y ms de prefill, tokens generados,
+  slots y `n_prompt_tokens_cached_total` (sirve para comprobar que la reutilización de prefijo
+  funciona). Responde 501 con modelos LiteRT o de dibujo.
+- `usage` en las respuestas es **conteo real con el tokenizador del modelo** (prompt renderizado
+  con la plantilla incluida), no `caracteres / 4`; si no hay tokenizador se usa la heurística y
+  sólo en ese caso.
 - `GET /health`, `GET /v1/models`, `GET /v1/models/{id}`, `POST /v1/chat/completions`
   (soporta `stream` SSE), `POST /v1/completions` (legacy), `POST /v1/embeddings`
   (solo GGUF y con **Modo embeddings** activado al cargar el modelo: sin KV cache).

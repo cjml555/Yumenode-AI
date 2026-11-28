@@ -276,6 +276,63 @@ object ChatCore {
 
     // ==================== gguf (llama.cpp) path ====================
 
+    /**
+     * Historial tal y como lo ve el motor: la plantilla de chat sólo entiende user/assistant,
+     * así que el mensaje de sistema se fusiona con el primer turno de usuario.
+     */
+    internal fun buildMsgs(messages: List<Msg>): List<LlamaPair<String, String>> {
+        val sys = messages.filter { it.role == "system" }.joinToString("\n") { it.text }.trim()
+        val turns = messages.filter { it.role != "system" && it.text.isNotEmpty() }
+        require(turns.isNotEmpty()) { "请求里没有 user 消息" }
+        val msgs = ArrayList<LlamaPair<String, String>>()
+        turns.forEachIndexed { i, m ->
+            val role = if (m.role == "assistant") "assistant" else "user"
+            var text = m.text
+            if (i == 0 && sys.isNotEmpty()) text = "$sys\n\n$text"
+            msgs.add(LlamaPair(role, text))
+        }
+        return msgs
+    }
+
+    /** Conteo exacto con el tokenizador del modelo; null si no hay GGUF o el binding falla. */
+    fun countTokens(text: String): Int? {
+        val lm = llama ?: return null
+        if (text.isEmpty()) return 0
+        return TokenCounts.fromTokenizeJson(runCatching { lm.handleTokenize(text, false, false) }.getOrNull())
+    }
+
+    /** Cifras de una respuesta: tokens de prompt (con plantilla) y de la respuesta. */
+    data class Usage(val prompt: Int, val completion: Int)
+
+    /**
+     * Uso real de una generación de chat. El prompt se cuenta **ya renderizado con la plantilla
+     * del modelo** (no la suma de los mensajes), y la respuesta con el mismo tokenizador.
+     * Devuelve null si no hay GGUF cargado o si el conteo no es posible: el llamante decide
+     * entonces si cae a la heurística.
+     */
+    fun usageOf(messages: List<Msg>, answer: String): Usage? {
+        val lm = llama ?: return null
+        return runCatching {
+            val msgs = buildMsgs(messages)
+            val prompt = runCatching {
+                lm.applyTemplate(InferenceParameters.empty().withMessages(null, msgs))
+            }.getOrNull()?.let { countTokens(it) }
+                // Sin plantilla aplicable: suma de los mensajes + 4 tokens de marcas por turno.
+                ?: (msgs.sumOf { countTokens(it.value) ?: 0 } + msgs.size * 4)
+            Usage(prompt, countTokens(answer) ?: 0)
+        }.getOrNull()
+    }
+
+    /** Uso de una petición sin plantilla (prompt crudo) — /v1/completions. */
+    fun usageOfPrompt(prompt: String, answer: String): Usage? {
+        if (llama == null) return null
+        val pc = countTokens(prompt) ?: return null
+        return Usage(pc, countTokens(answer) ?: 0)
+    }
+
+    /** JSON de métricas del servidor embebido (timings, slots, caché de prompt) o null. */
+    fun metricsJson(): String? = llama?.let { runCatching { it.metrics }.getOrNull() }
+
     private fun runGguf(
         lm: LlamaModel,
         messages: List<Msg>,
@@ -285,17 +342,7 @@ object ChatCore {
         jsonSchema: String? = null,
         opts: GenOptions = GenOptions(),
     ): String {
-        val sys = messages.filter { it.role == "system" }.joinToString("\n") { it.text }.trim()
-        val turns = messages.filter { it.role != "system" && it.text.isNotEmpty() }
-        require(turns.isNotEmpty()) { "请求里没有 user 消息" }
-        // llama.cpp chat template only understands user/assistant; system is merged into the first user message
-        val msgs = ArrayList<LlamaPair<String, String>>()
-        turns.forEachIndexed { i, m ->
-            val role = if (m.role == "assistant") "assistant" else "user"
-            var text = m.text
-            if (i == 0 && sys.isNotEmpty()) text = "$sys\n\n$text"
-            msgs.add(LlamaPair(role, text))
-        }
+        val msgs = buildMsgs(messages)
         // Mismo historial en formato OAI: lo necesita el camino chat del binding.
         val messagesJson = JSONArray().apply {
             msgs.forEach { m ->
