@@ -57,8 +57,8 @@ object ClusterRouter {
         }
     }
 
-    fun isEnabled(): Boolean = enabled && peers.isNotEmpty() && FeatureToggleManager.enableClusterRouter &&
-        (_context == null || FeatureToggleManager.signatureMatchesPin(_context!!))
+    fun isEnabled(): Boolean =
+        enabled && peers.isNotEmpty() && FeatureToggleManager.enableClusterRouter
 
     fun isHealthy(): Boolean = isEnabled() && peers.any { it.healthy }
 

@@ -47,6 +47,8 @@ class ApiServer(
     private val role: Role,
     /** Carpeta de modelos (`files/models`): `/api/tags` de Ollama lista lo que hay en disco. */
     private val modelsDir: java.io.File? = null,
+    /** Contexto de aplicación: lo necesita `/api/pull` para descargar del catálogo. */
+    private val appContext: android.content.Context? = null,
     /** ¿Se atiende esta ruta? Apagar una familia de protocolo devuelve 404 en sus rutas. */
     private val permitido: (method: String, path: String) -> Boolean = { _, _ -> true },
     private val log: (String) -> Unit,
@@ -202,12 +204,16 @@ class ApiServer(
                 if (role == Role.CHAT) ollamaGenerate(s, body) else wrongRole(s, "/api/generate", "chat")
             method == "POST" && (path == "/api/embed" || path == "/api/embeddings") ->
                 if (role == Role.CHAT) ollamaEmbed(s, body) else wrongRole(s, path, "chat")
-            // Gestión de un registro de modelos: aquí no existe (no hay repositorio remoto de Ollama).
-            method == "POST" && path in setOf(
-                "/api/pull", "/api/push", "/api/create", "/api/copy", "/api/delete") -> ollamaError(
-                s, 501,
-                "esta app no gestiona un registro de Ollama: importa o descarga el GGUF desde Modelos",
-            )
+            // `/api/pull` sí: descarga del catálogo de la app por nombre.
+            method == "POST" && path == "/api/pull" ->
+                if (role == Role.CHAT) ollamaPull(s, body) else wrongRole(s, path, "chat")
+            // El resto de la gestión de un registro de modelos aquí no existe.
+            method == "POST" && path in setOf("/api/push", "/api/create", "/api/copy", "/api/delete") ->
+                ollamaError(
+                    s, 501,
+                    "esta app no gestiona un registro de Ollama: /api/pull descarga del catálogo; " +
+                        "para borrar o copiar, hazlo desde Modelos",
+                )
             // Contadores de tokens de entrada: los clientes los piden antes de enviar para no
             // pasarse del contexto. No generan nada.
             method == "POST" && path == "/v1/chat/completions/input_tokens" ->
@@ -1920,6 +1926,123 @@ class ApiServer(
         writeHead(out, 200, "application/x-ndjson")
         return out to { o: JSONObject ->
             writeChunk(out, o.toString() + "\n")
+        }
+    }
+
+    /**
+     * `/api/pull`: descarga del **catálogo de la app** lo que pida el cliente (`qwen3:1.7b`,
+     * `qwen-3-1.7b-litert`…). No hay registro de Ollama: los nombres se resuelven contra el catálogo
+     * y, si hay ambigüedad, se responde con las candidatas en vez de bajar gigabytes al azar.
+     */
+    private fun ollamaPull(s: Socket, body: ByteArray) {
+        val req = runCatching { JSONObject(String(body, Charsets.UTF_8)) }.getOrNull()
+            ?: return ollamaError(s, 400, "cuerpo JSON inválido")
+        val pedido = req.optString("name").ifEmpty { req.optString("model") }
+        if (pedido.isEmpty()) return ollamaError(s, 400, "falta `name`")
+        val ctx = appContext ?: return ollamaError(s, 501, "esta instancia no puede descargar modelos")
+        val stream = req.optBoolean("stream", true)
+
+        val clave = ModelDownloader.resolverClave(pedido) ?: run {
+            // Ni una sola candidata clara: se listan para que el cliente corrija el nombre.
+            val parecidas = ModelDownloader.clavesDisponibles()
+                .filter { ModelCatalogMatch.normalizar(it).contains(ModelCatalogMatch.normalizar(pedido)) }
+                .take(8)
+            val pista = if (parecidas.isEmpty()) {
+                "no está en el catálogo; prueba con: " +
+                    ModelDownloader.clavesDisponibles().take(6).joinToString()
+            } else {
+                "hay varias que encajan; sé más concreto: " + parecidas.joinToString()
+            }
+            ollamaError(s, 404, "modelo «$pedido» no encontrado en el catálogo: $pista")
+            return
+        }
+        val nombreArchivo = ModelDownloader.getModelFilePath(ctx, clave).substringAfterLast('/')
+
+        // Ya está en disco: Ollama responde `success` sin bajar nada.
+        if (ModelDownloader.isModelDownloaded(ctx, clave)) {
+            if (stream) {
+                val (out, linea) = ndjsonSink(s)
+                served++
+                lastRequest = "#$served · pull · $clave (ya descargado)"
+                runCatching {
+                    linea(JSONObject().put("status", "already downloaded").put("digest", clave))
+                    linea(JSONObject().put("status", "success").put("digest", clave))
+                    // Cierre del chunkeado: sin `0\r\n\r\n` el cliente ve la respuesta truncada.
+                    out.write("0\r\n\r\n".toByteArray())
+                    out.flush()
+                    s.close()
+                }
+            } else {
+                served++
+                lastRequest = "#$served · pull · $clave (ya descargado)"
+                respondJson(s, 200, JSONObject().put("status", "success").put("digest", clave))
+            }
+            return
+        }
+
+        served++
+        lastRequest = "#$served · pull · $clave"
+        val sink: ((JSONObject) -> Unit)?
+        var out: java.io.OutputStream? = null
+        if (stream) {
+            val par = ndjsonSink(s)
+            out = par.first
+            sink = par.second
+            runCatching {
+                sink(JSONObject().put("status", "pulling manifest"))
+                sink(JSONObject().put("status", "pulling ${nombreArchivo.substringBeforeLast('.')}"))
+            }
+        } else {
+            sink = null
+        }
+
+        var ultimoAviso = 0L
+        val resultado = runBlocking {
+            ModelDownloader.downloadBlocking(clave, ctx) { info ->
+                // Un aviso por segundo como mucho: 600 líneas por minuto no le sirven a nadie.
+                val ahora = System.currentTimeMillis()
+                if (sink != null && ahora - ultimoAviso >= 1000) {
+                    ultimoAviso = ahora
+                    runCatching {
+                        sink(
+                            JSONObject()
+                                .put("status", "pulling " + info.downloadedBytes / 1048576 + " MB")
+                                .put("completed", info.downloadedBytes)
+                                .put("total", info.totalBytes)
+                                .put("percent", (info.progress * 100).toInt()),
+                        )
+                    }
+                }
+            }
+        }
+
+        val exito = resultado is ModelDownloader.DownloadResult.Success
+        val detalle = when (resultado) {
+            is ModelDownloader.DownloadResult.Success -> "success"
+            is ModelDownloader.DownloadResult.Failure -> resultado.error
+            is ModelDownloader.DownloadResult.NetworkError -> resultado.message
+            ModelDownloader.DownloadResult.Cancelled -> "descarga cancelada"
+        }
+        if (stream) {
+            runCatching {
+                val o = JSONObject()
+                if (exito) {
+                    o.put("status", "success")
+                } else {
+                    o.put("status", "error").put("error", detalle)
+                }
+                o.put("digest", clave)
+                sink?.invoke(o)
+                out!!.write("0\r\n\r\n".toByteArray())
+                out.flush()
+                s.close()
+            }
+        } else {
+            if (exito) {
+                respondJson(s, 200, JSONObject().put("status", "success").put("digest", clave))
+            } else {
+                ollamaError(s, 500, detalle)
+            }
         }
     }
 

@@ -1,81 +1,52 @@
 package com.yumenode.ai
 
-import android.content.Context
-import android.content.pm.PackageManager
-import java.security.MessageDigest
-
 /**
- * Feature-toggle manager basado en el flavor de build (free vs premium).
+ * Qué funciones están disponibles.
  *
- * - BuildConfig.FLAVOR lo genera AGP a partir de la dimensi\u00f3n "tier"
- *   (productFlavors free/premium), por lo que vale "free" o "premium".
+ * Hubo dos APK (free y premium) y esto discriminaba por `BuildConfig.FLAVOR`. Ahora la app es una
+ * sola y **todo está incluido**: se conserva el objeto porque la interfaz pregunta por él y porque
+ * deja un único sitio donde decidir si algo se limita en el futuro.
  */
 object FeatureToggleManager {
-    /** true cuando el APK es la versi\u00f3n premium (flavor = "premium") */
+    /** Ya no existen dos versiones: la única que hay trae todo. */
     val isPremium: Boolean
-        get() = BuildConfig.FLAVOR == "premium"
-
-    /** Huella SHA-256 del certificado del keystore premium (hex sin dos puntos, min\u00fasculas). */
-    private const val PINNED_CERT_SHA256 = "9b8ac400e7ae106bf3d7d340be7854f7c76166cb47483251161ac438946d39f"
-
-    /** Verifica si el certificado de firma actual coincide con el PIN. */
-    fun signatureMatchesPin(context: Context): Boolean {
-        return try {
-            val info = context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.GET_SIGNING_CERTIFICATES
-            )
-            val signers = info.signingInfo?.apkContentsSigners
-            val signatureBytes: ByteArray? = if (signers != null && signers.isNotEmpty()) {
-                signers[0].toByteArray()
-            } else {
-                info.signatures?.getOrNull(0)?.toByteArray()
-            }
-            signatureBytes?.let { sig ->
-                val digest = MessageDigest.getInstance("SHA-256")
-                val hash = digest.digest(sig)
-                hash.joinToString("") { "%02x".format(it) } == PINNED_CERT_SHA256
-            } ?: false
-        } catch (e: Exception) {
-            false
-        }
-    }
+        get() = true
 
     /** --- Cloud / Sync --- */
     val enableCloudSync: Boolean
-        get() = isPremium
+        get() = true
 
     /** --- Batch Generation --- */
     val enableBatchGeneration: Boolean
-        get() = isPremium
+        get() = true
 
     /** --- Advanced Benchmark --- */
     val enableAdvancedBenchmark: Boolean
-        get() = isPremium
+        get() = true
 
     /** --- Session Export --- */
     val enableSessionExport: Boolean
-        get() = isPremium
+        get() = true
 
     /** --- Usage Analytics --- */
     val enableUsageAnalytics: Boolean
-        get() = isPremium
+        get() = true
 
     /** --- Custom Prompts --- */
     val enableCustomPrompts: Boolean
-        get() = isPremium
+        get() = true
 
     /** --- Multi-device API --- */
     val enableMultiDeviceAPI: Boolean
-        get() = isPremium
+        get() = true
 
     /** --- Priority GPU --- */
     val enablePriorityGPU: Boolean
-        get() = isPremium
+        get() = true
 
     /** --- Cluster router --- */
     val enableClusterRouter: Boolean
-        get() = isPremium
+        get() = true
 }
 
 /** Enum para que el código sea auto-documentado y fácil de refactorizar. */

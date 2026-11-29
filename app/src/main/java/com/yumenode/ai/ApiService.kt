@@ -275,6 +275,7 @@ class ApiService : Service() {
         val srv = ApiServer(
             port, key, role,
             modelsDir = java.io.File(applicationContext.filesDir, "models"),
+            appContext = applicationContext,
             // Se lee en cada petición: cambiar los interruptores surte efecto sin reiniciar.
             permitido = { m, p ->
                 val pr = prefs()

@@ -596,6 +596,21 @@ object ModelDownloader {
     /** Lista todos los modelos disponibles en el catálogo */
     fun getAvailableModels(): List<ModelInfo> = ALL_MODELS.values.toList()
 
+    /** Claves del catálogo, para sugerencias cuando un `pull` no acierta. */
+    fun clavesDisponibles(): List<String> = ALL_MODELS.keys.toList()
+
+    /**
+     * Resuelve lo que escribe un cliente de Ollama al key del catálogo:
+     * `qwen3:1.7b` → `qwen-3-1.7b-litert`, `qwen-3-1.7b-litert` → él mismo,
+     * `Qwen3-4B-LiteRT.litertlm` → `qwen-3-4b-litert`. Devuelve null si no hay uno claro.
+     */
+    fun resolverClave(consulta: String): String? {
+        if (consulta.isBlank()) return null
+        val entradas = ALL_MODELS.map { (clave, info) -> clave to info.fileName }
+        // Se pasa la consulta ORIGINAL: la talla (`qwen3:1.7b`) es la que desempata.
+        return ModelCatalogMatch.mejor(consulta, entradas)
+    }
+
     /** Filtra modelos por formato */
     fun getModelsByFormat(format: ModelFormat): List<ModelInfo> =
         MODEL_CATALOG.values.filter { it.format == format }.toList()

@@ -39,10 +39,10 @@ jobs:
           link-to-sdk: true
 
       - name: Run tests
-        run: ./gradlew :app:testFreeDebugUnitTest :app:testPremiumDebugUnitTest
+        run: ./gradlew :app:testFreeDebugUnitTest
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleFreeDebug :app:assemblePremiumDebug
+        run: ./gradlew :app:assembleFreeDebug
 
       - name: Upload APK Debug
         uses: actions/upload-artifact@v7.0.2
@@ -50,4 +50,4 @@ jobs:
           name: Debug APK - ${{ github.sha }}
           path: |
             ${{ env.main_project_module }}/build/outputs/apk/free/debug/*.apk
-            ${{ env.main_project_module }}/build/outputs/apk/premium/debug/*.apk
+            ${{ env.main_project_module }}/build/outputs/apk/free/debug/*.apk

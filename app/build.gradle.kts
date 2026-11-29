@@ -20,7 +20,6 @@ val appVersionCode: Int = providers.gradleProperty("appVersionCode").map(String:
 // El sabor premium es otra aplicación en Play (applicationId propio); el
 // desplazamiento 10xxx / 20xxx se mantiene para que las dos trazas de
 // versionCode se distingan al inspeccionar los APK/AAB.
-val premiumVersionCodeOffset = 10_000
 
 android {
     namespace = "com.yumenode.ai"
@@ -28,22 +27,14 @@ android {
     // 自编 stable-diffusion.cpp 所用的 NDK（CMake 产出的 libomp.so 与 libc++_shared 同源）
     ndkVersion = "29.0.14206865"
 
-    // Sabores: un solo eje "tier" con free / premium.
-    // Cada sabor obtiene applicationId propio + versionCode desplazado para
-    // que Google Play acepte los dos APK/AAB simultáneamente.
+    // Un solo sabor: la app es una y trae todas las funciones. Se conserva el nombre "free"
+    // para no romper las tareas (`assembleFreeDebug`), los flujos de CI ni los scripts.
     flavorDimensions += "tier"
     productFlavors {
         create("free") {
             dimension = "tier"
             applicationId = "com.yumenode.ai"
             versionCode = appVersionCode
-            versionName = appVersionName
-            // Sin sufijo: el paquete base queda para el sabor free
-        }
-        create("premium") {
-            dimension = "tier"
-            applicationId = "com.yumenode.ai.premium"
-            versionCode = appVersionCode + premiumVersionCodeOffset
             versionName = appVersionName
         }
     }

@@ -419,61 +419,43 @@ class SettingsPage(private val host: SettingsHost) : ThemeAliases {
             linkText(getString(R.string.s_453), "https://github.com/cjml555/Yumenode-AI/blob/main/NOTICE")
         )
 
-                // Premium status row (visible only on premium flavor)
-        if (FeatureToggleManager.isPremium) {
-            val enabled = listOf(
-                getString(R.string.feat_cloud_sync) to FeatureToggleManager.enableCloudSync,
-                getString(R.string.feat_batch_generation) to FeatureToggleManager.enableBatchGeneration,
-                getString(R.string.feat_advanced_benchmark) to FeatureToggleManager.enableAdvancedBenchmark,
-                getString(R.string.feat_session_export) to FeatureToggleManager.enableSessionExport,
-                getString(R.string.feat_usage_analytics) to FeatureToggleManager.enableUsageAnalytics,
-                getString(R.string.feat_custom_prompts) to FeatureToggleManager.enableCustomPrompts,
-                getString(R.string.feat_multi_device_api) to FeatureToggleManager.enableMultiDeviceAPI,
-                getString(R.string.feat_priority_gpu) to FeatureToggleManager.enablePriorityGPU
-            ).filter { it.second }.joinToString { it.first }
-            aboutBody.addView(
-                host.ui.hintText(getString(R.string.premium_features, enabled)),
-                matchWrap()
-            )
-        }
-
-        // Premium: Export sessions
+        // Export sessions
         if (FeatureToggleManager.isPremium) {
             val exportBtn = host.ui.actionButton(getString(R.string.s_567)) { exportSessions() }
             aboutBody.addView(exportBtn, matchWrap().apply { topMargin = dp(8) })
         }
 
-        // Premium: Custom prompts manager
+        // Custom prompts manager
         if (FeatureToggleManager.isPremium) {
             val customBtn = host.ui.actionButton(getString(R.string.s_568)) { openCustomPrompts() }
             aboutBody.addView(customBtn, matchWrap().apply { topMargin = dp(8) })
         }
 
-        // Premium: Advanced benchmark (CSV export)
+        // Advanced benchmark (CSV export)
         if (FeatureToggleManager.isPremium) {
             val benchBtn = host.ui.actionButton(getString(R.string.s_579)) { exportAdvancedBenchmark() }
             aboutBody.addView(benchBtn, matchWrap().apply { topMargin = dp(8) })
         }
 
-        // Premium: Cloud sync (upload sessions to a server URL)
+        // Cloud sync (upload sessions to a server URL)
         if (FeatureToggleManager.isPremium) {
             val syncBtn = host.ui.actionButton(getString(R.string.s_580)) { openCloudSync() }
             aboutBody.addView(syncBtn, matchWrap().apply { topMargin = dp(8) })
         }
 
-        // Premium: Usage analytics (export usage stats)
+        // Usage analytics (export usage stats)
         if (FeatureToggleManager.isPremium) {
             val analyticsBtn = host.ui.actionButton(getString(R.string.s_581)) { exportUsageAnalytics() }
             aboutBody.addView(analyticsBtn, matchWrap().apply { topMargin = dp(8) })
         }
 
-        // Premium: Multi-device API — show the LAN API URL & share it
+        // Multi-device API — show the LAN API URL & share it
         if (FeatureToggleManager.isPremium) {
             val apiBtn = host.ui.actionButton(getString(R.string.s_582)) { openMultiDeviceApi() }
             aboutBody.addView(apiBtn, matchWrap().apply { topMargin = dp(8) })
         }
 
-        // Premium: Priority GPU — toggle for inference thread priority boost
+        // Priority GPU — toggle for inference thread priority boost
         if (FeatureToggleManager.isPremium) {
             val gpuSwitch = SegmentedSwitch(
                 ctx,
@@ -491,7 +473,7 @@ class SettingsPage(private val host: SettingsHost) : ThemeAliases {
             aboutBody.addView(gpuSwitch, matchWrap().apply { topMargin = dp(4) })
         }
 
-        // Premium: Cluster router — forward chat/image requests to peer devices in the LAN
+        // Cluster router — forward chat/image requests to peer devices in the LAN
         if (FeatureToggleManager.enableClusterRouter) {
             val clusterSwitch = SegmentedSwitch(
                 ctx,
@@ -517,7 +499,7 @@ class SettingsPage(private val host: SettingsHost) : ThemeAliases {
         return sv
     }
 
-    /** Premium: export sessions to a file */
+    /** export sessions to a file */
     private fun exportSessions() {
         val sessions = host.activity.filesDir.listFiles { _, name -> name == "sessions.json" }?.firstOrNull()
         if (sessions == null) {
@@ -530,7 +512,7 @@ class SettingsPage(private val host: SettingsHost) : ThemeAliases {
         host.toast(host.activity.getString(R.string.export_sessions_ok, file.absolutePath))
     }
 
-    /** Premium: advanced benchmark — export detailed CSV to external files dir. */
+    /** advanced benchmark — export detailed CSV to external files dir. */
     private fun exportAdvancedBenchmark() {
         val bench = (host as? BenchmarkHost)?.lastBench
         if (bench == null) {
@@ -545,7 +527,7 @@ class SettingsPage(private val host: SettingsHost) : ThemeAliases {
         host.toast(host.activity.getString(R.string.export_bench_ok, file.absolutePath))
     }
 
-    /** Premium: cloud sync — upload sessions.json to a user-provided server URL. */
+    /** cloud sync — upload sessions.json to a user-provided server URL. */
     private fun openCloudSync() {
         val prefs = host.activity.getSharedPreferences("cloud_sync", Context.MODE_PRIVATE)
         val urlInput = EditText(host.activity).apply {
@@ -612,7 +594,7 @@ class SettingsPage(private val host: SettingsHost) : ThemeAliases {
         }.start()
     }
 
-    /** Premium: usage analytics — summarize local session data and export as CSV. */
+    /** usage analytics — summarize local session data and export as CSV. */
     private fun exportUsageAnalytics() {
         val sessionsFile = File(host.activity.filesDir, "sessions.json")
         if (!sessionsFile.exists()) {
@@ -649,7 +631,7 @@ class SettingsPage(private val host: SettingsHost) : ThemeAliases {
         }
     }
 
-    /** Premium: Multi-device API — show LAN API URL & share via system sheet. */
+    /** Multi-device API — show LAN API URL & share via system sheet. */
     private fun openMultiDeviceApi() {
         val prefs = host.activity.getSharedPreferences("ponko", Context.MODE_PRIVATE)
         val chatEnabled = prefs.getBoolean(ApiService.KEY_ENABLED, false)
@@ -699,7 +681,7 @@ class SettingsPage(private val host: SettingsHost) : ThemeAliases {
             .show()
     }
 
-    /** Premium: edit cluster peer URLs (newline-separated http://IP:port) */
+    /** edit cluster peer URLs (newline-separated http://IP:port) */
     private fun openClusterPeers() {
         val prefs = host.activity.getSharedPreferences("cluster", Context.MODE_PRIVATE)
         val current = prefs.getString("peers", "") ?: ""
@@ -728,7 +710,7 @@ class SettingsPage(private val host: SettingsHost) : ThemeAliases {
             .show()
     }
 
-    /** Premium: custom prompts manager (save/load prompt templates) */
+    /** custom prompts manager (save/load prompt templates) */
     private fun openCustomPrompts() {
         val prefs = host.activity.getSharedPreferences("custom_prompts", Context.MODE_PRIVATE)
 

@@ -115,7 +115,7 @@ jobs:
         run: ./gradlew test
 
       - name: Build Release APK
-        run: ./gradlew :app:assembleFreeRelease :app:assemblePremiumRelease
+        run: ./gradlew :app:assembleFreeRelease
 
       # La release v1.4.4 se publicó con versionName 1.4.3 porque el workflow
       # calculaba la versión y no la pasaba a Gradle. Esta comprobación corta
@@ -130,8 +130,7 @@ jobs:
           echo "aapt2: $AAPT2"
           shopt -s nullglob
           fail=0
-          for apk in app/build/outputs/apk/free/release/*.apk \
-                     app/build/outputs/apk/premium/release/*.apk; do
+          for apk in app/build/outputs/apk/free/release/*.apk; do
             line="$("$AAPT2" dump badging "$apk" | head -1)"
             echo "$apk → $line"
             case "$line" in
@@ -142,7 +141,7 @@ jobs:
           [ "$fail" -eq 0 ] || { echo "::error::APK con versión distinta a la del tag"; exit 1; }
 
       - name: Build App Bundle
-        run: ./gradlew :app:bundleFreeRelease :app:bundlePremiumRelease
+        run: ./gradlew :app:bundleFreeRelease
 
       - name: Upload APK Release
         uses: actions/upload-artifact@v7.0.2
@@ -150,7 +149,7 @@ jobs:
           name: ${{ env.date_today }} - ${{ env.playstore_name }} - ${{ env.repository_name }} - Release APK
           path: |
             ${{ env.main_project_module }}/build/outputs/apk/free/release/*.apk
-            ${{ env.main_project_module }}/build/outputs/apk/premium/release/*.apk
+            ${{ env.main_project_module }}/build/outputs/apk/free/release/*.apk
 
       - name: Upload AAB
         uses: actions/upload-artifact@v7.0.2
@@ -162,9 +161,9 @@ jobs:
       - name: List build outputs
         run: |
           ls -la ${{ env.main_project_module }}/build/outputs/apk/free/release/ 2>/dev/null || echo "No APK release files"
-          ls -la ${{ env.main_project_module }}/build/outputs/apk/premium/release/ 2>/dev/null || echo "No APK release files"
+          ls -la ${{ env.main_project_module }}/build/outputs/apk/free/release/ 2>/dev/null || echo "No APK release files"
           ls -la ${{ env.main_project_module }}/build/outputs/bundle/free/release/ 2>/dev/null || echo "No AAB files"
-          ls -la ${{ env.main_project_module }}/build/outputs/bundle/premium/release/ 2>/dev/null || echo "No AAB files"
+          ls -la ${{ env.main_project_module }}/build/outputs/bundle/free/release/ 2>/dev/null || echo "No AAB files"
 
       # Commit version update if from tag
       - name: Commit version update
@@ -205,7 +204,7 @@ jobs:
           generate_release_notes: true
           files: |
             ${{ env.main_project_module }}/build/outputs/apk/free/release/*.apk
-            ${{ env.main_project_module }}/build/outputs/apk/premium/release/*.apk
+            ${{ env.main_project_module }}/build/outputs/apk/free/release/*.apk
             ${{ env.main_project_module }}/build/outputs/bundle/**/*.aab
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

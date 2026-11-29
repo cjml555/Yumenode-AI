@@ -246,6 +246,22 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (/api/pull)
+- **`/api/pull` descarga de verdad** del catálogo: acepta el nombre de Ollama (`qwen3:1.7b`), el del
+  archivo o la clave, y emite NDJSON con progreso (`completed`, `total`, `percent`) y `success`.
+  Si el modelo ya está en disco responde `already downloaded` sin bajar nada. Con varias candidatas
+  (p. ej. `qwen3` a secas) **no adivina**: 404 enumerando las que encajan, porque un error aquí son
+  gigabytes.
+- `/api/push`, `/api/create`, `/api/copy` y `/api/delete` siguen en 501 con el motivo.
+
+### Changed (una sola app: premium se fusiona en free)
+- **Se retira el sabor `premium`**: queda un único APK con todas las funciones (exportar sesiones,
+  prompts personalizados, benchmark CSV, cloud sync, analítica de uso, API multidispositivo,
+  prioridad de GPU y enrutador de cluster). Se elimina el pin de certificado que solo servía para
+  licenciar el APK premium.
+- El sabor se sigue llamando `free` para no romper las tareas (`assembleFreeDebug`), el CI ni los
+  scripts de QA.
+
 ### Added (visión por la API)
 - **Imágenes por HTTP** en `/v1/chat/completions` (`image_url` con data URL) y en `/v1/messages`
   (bloques `image` con `source.type=base64`). Antes se descartaban **en silencio** y el modelo
