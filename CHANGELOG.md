@@ -246,6 +246,18 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (varias tool_calls en un turno)
+- **Varias llamadas a herramientas en la misma respuesta** ("parallel tool calls"), en los cuatro
+  protocolos: `/v1/chat/completions` (array `tool_calls` y streaming con `index`), `/v1/messages`
+  (varios bloques `tool_use`), `/v1/responses` (varios `function_call` con su `call_id`) y
+  `/api/chat` de Ollama.
+- El formato aceptado es `{"tool_calls":[{…},{…}]}` o directamente un array; la gramática de GGUF
+  también lo permite, con un máximo igual al número de herramientas declaradas.
+- **Rescate de JSON truncado**: un modelo que corta la respuesta a media llamada (`…,"{"tool":"x",`)
+  ya no pierde las llamadas completas que sí emitió.
+- `/api/chat` de Ollama **deja de devolver 500** cuando el modelo es LiteRT (no hay camino nativo):
+  usa el mismo sobre que `/v1/chat/completions`.
+
 ### Added (/api/pull)
 - **`/api/pull` descarga de verdad** del catálogo: acepta el nombre de Ollama (`qwen3:1.7b`), el del
   archivo o la clave, y emite NDJSON con progreso (`completed`, `total`, `percent`) y `success`.

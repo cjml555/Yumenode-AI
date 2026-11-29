@@ -113,6 +113,8 @@ object ResponsesApi {
         creado: Long = System.currentTimeMillis() / 1000,
         /** (callId, nombre, argumentos JSON) cuando el modelo pidió una herramienta. */
         llamada: Triple<String, String, String>? = null,
+        /** Varias en el mismo turno; si viene, manda sobre [llamada]. */
+        llamadas: List<Triple<String, String, String>> = emptyList(),
     ): JSONObject {
         val itemId = "msg_" + id.removePrefix("resp_")
         val contenido = JSONArray().put(JSONObject()
@@ -120,10 +122,12 @@ object ResponsesApi {
             .put("text", texto)
             .put("annotations", JSONArray()))
         val salida = JSONArray()
-        if (llamada != null) {
-            salida.put(functionCallItem(llamada.first, llamada.second, llamada.third, "fc_" + id.removePrefix("resp_")))
+        val todas = llamadas.ifEmpty { listOfNotNull(llamada) }
+        todas.forEachIndexed { i, c ->
+            val sufijo = if (todas.size > 1) "_$i" else ""
+            salida.put(functionCallItem(c.first, c.second, c.third, "fc_" + id.removePrefix("resp_") + sufijo))
         }
-        if (texto.isNotEmpty() || llamada == null) {
+        if (texto.isNotEmpty() || todas.isEmpty()) {
             salida.put(JSONObject()
                 .put("type", "message")
                 .put("id", itemId)

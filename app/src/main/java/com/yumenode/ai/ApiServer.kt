@@ -999,12 +999,12 @@ class ApiServer(
             }.getOrElse { e ->
                 return respondJson(s, 500, ResponsesApi.error(e.message ?: e.javaClass.simpleName))
             }
-            val (texto, llamada) = responsesClasificar(crudo, tools)
+            val (texto, llamadas) = responsesClasificar(crudo, tools)
             // Con el resultado ya en la mano, un modelo pequeño a veces repite el sobre en vez de
             // contestar: se reintenta sin herramientas para que use la información.
-            val respuesta = respuestaLlana(texto, llamada, crudo, tools, req, mensajes, temperatura, maxTokens, opts)
+            val respuesta = respuestaLlana(texto, llamadas.firstOrNull(), crudo, tools, req, mensajes, temperatura, maxTokens, opts)
             val salida = ChatCore.usageOf(efectivos, crudo)?.completion ?: estimateTokens(crudo.length)
-            respondJson(s, 200, ResponsesApi.response(id, modelo, respuesta, entrada, salida, llamada = llamada))
+            respondJson(s, 200, ResponsesApi.response(id, modelo, respuesta, entrada, salida, llamadas = llamadas))
             return
         }
 
@@ -1047,31 +1047,32 @@ class ApiServer(
                 }, opts = opts)
             }
             val crudo = acumulado.toString()
-            val (texto, llamada) = responsesClasificar(crudo, tools)
+            val (texto, llamadas) = responsesClasificar(crudo, tools)
             val salida = ChatCore.usageOf(efectivos, crudo)?.completion ?: estimateTokens(crudo.length)
             evento("response.output_text.done", JSONObject()
                 .put("type", "response.output_text.done")
                 .put("item_id", itemId).put("output_index", 0).put("content_index", 0)
                 .put("text", texto))
             // Si el modelo pidió una herramienta, se anuncia como ítem aparte con sus argumentos.
-            if (llamada != null) {
-                val fcId = "fc_" + id.removePrefix("resp_")
+            llamadas.forEachIndexed { i, llamada ->
+                val fcId = "fc_" + id.removePrefix("resp_") + (if (llamadas.size > 1) "_$i" else "")
+                val indice = i + 1
                 evento("response.output_item.added", JSONObject()
                     .put("type", "response.output_item.added")
-                    .put("output_index", 1)
+                    .put("output_index", indice)
                     .put("item", ResponsesApi.functionCallItem(llamada.first, llamada.second, "", fcId)))
                 evento("response.function_call_arguments.delta", JSONObject()
                     .put("type", "response.function_call_arguments.delta")
-                    .put("item_id", fcId).put("output_index", 1)
+                    .put("item_id", fcId).put("output_index", indice)
                     .put("delta", llamada.third))
                 evento("response.function_call_arguments.done", JSONObject()
                     .put("type", "response.function_call_arguments.done")
-                    .put("item_id", fcId).put("output_index", 1)
+                    .put("item_id", fcId).put("output_index", indice)
                     .put("arguments", llamada.third))
             }
             evento("response.completed", JSONObject()
                 .put("type", "response.completed")
-                .put("response", ResponsesApi.response(id, modelo, texto, entrada, salida, llamada = llamada)))
+                .put("response", ResponsesApi.response(id, modelo, texto, entrada, salida, llamadas = llamadas)))
         } catch (e: Throwable) {
             evento("response.failed", JSONObject()
                 .put("type", "response.failed")
@@ -1225,21 +1226,23 @@ class ApiServer(
         val llamadas = ArrayList<Pair<String, Pair<String, String>>>()
         if (tools.isNotEmpty() && !soloClasificar) {
             val parsed = ToolCalling.parseOutput(crudo)
-            val call = (parsed.call ?: ToolCalling.salvageCall(crudo, tools)
-                ?.let { ToolCalling.Call(it.name, it.arguments) }).let { c -> ToolCalling.declarada(c, tools) }
-            if (call != null) {
+            val validas = ToolCalling.llamadasDe(crudo, tools)
+            if (validas.isNotEmpty()) {
                 texto = ""
-                llamadas.add("toolu_" + System.nanoTime().toString(36) to (call.name to call.arguments))
+                validas.forEachIndexed { i, c ->
+                    llamadas.add("toolu_" + System.nanoTime().toString(36) + "_" + i to (c.name to c.arguments))
+                }
             } else {
                 texto = parsed.answer.ifEmpty { crudo }
             }
         } else if (tools.isNotEmpty()) {
             // En streaming solo hace falta saber si hubo llamada (el texto ya se emitió).
             val parsed = ToolCalling.parseOutput(crudo)
-            val call = (parsed.call ?: ToolCalling.salvageCall(crudo, tools)
-                ?.let { ToolCalling.Call(it.name, it.arguments) }).let { c -> ToolCalling.declarada(c, tools) }
-            if (call != null) llamadas.add("toolu_" + System.nanoTime().toString(36) to (call.name to call.arguments))
-            texto = if (call != null) "" else parsed.answer
+            val validas = ToolCalling.llamadasDe(crudo, tools)
+            validas.forEachIndexed { i, c ->
+                llamadas.add("toolu_" + System.nanoTime().toString(36) + "_" + i to (c.name to c.arguments))
+            }
+            texto = if (validas.isNotEmpty()) "" else parsed.answer
         }
         val uso = ChatCore.usageOf(efectivos, crudo)
         val entrada = uso?.prompt ?: estimateTokens(efectivos.sumOf { it.text.length })
@@ -1282,17 +1285,16 @@ class ApiServer(
     private fun responsesClasificar(
         crudo: String,
         tools: List<ToolCalling.Tool>,
-    ): Pair<String, Triple<String, String, String>?> {
-        if (tools.isEmpty()) return crudo to null
+    ): Pair<String, List<Triple<String, String, String>>> {
+        if (tools.isEmpty()) return crudo to emptyList()
         val parsed = ToolCalling.parseOutput(crudo)
-        val call = (parsed.call
-            ?: ToolCalling.salvageCall(crudo, tools)?.let { ToolCalling.Call(it.name, it.arguments) })
-            .let { c -> ToolCalling.declarada(c, tools) }
-        return if (call == null) {
+        val validas = ToolCalling.llamadasDe(crudo, tools)
+        return if (validas.isEmpty()) {
             // Si el modelo devolvió un `answer` vacío, mejor el texto crudo que una respuesta en blanco.
-            parsed.answer.ifEmpty { crudo } to null
+            parsed.answer.ifEmpty { crudo } to emptyList()
         } else {
-            "" to Triple("call_" + System.nanoTime().toString(36), call.name, call.arguments)
+            val sello = System.nanoTime().toString(36)
+            "" to validas.mapIndexed { i, c -> Triple("call_" + sello + "_" + i, c.name, c.arguments) }
         }
     }
 
@@ -1499,7 +1501,10 @@ class ApiServer(
                     parsed = ToolCalling.parseOutput(retry)
                 }
             }
-            var answer = parsed?.answer?.takeIf { parsed.call == null } ?: finalRaw
+            // Llamadas que de verdad están declaradas: las inventadas no llegan al cliente.
+            val callsValidas = if (tools.isEmpty()) emptyList()
+                else ToolCalling.llamadasDe(finalRaw, tools)
+            var answer = parsed?.answer?.takeIf { callsValidas.isEmpty() } ?: finalRaw
             if (formatSchema != null) {
                 answer = ToolCalling.normalizeJsonOutput(answer)
                 // Reintento correctivo: los modelos pequeños a veces envuelven el
@@ -1531,11 +1536,13 @@ class ApiServer(
                 .put("completion_tokens", u?.completion ?: estimateTokens(finalRaw.length))
                 .put("total_tokens", u?.let { it.prompt + it.completion }
                     ?: estimateTokens(promptChars + finalRaw.length))
-            val call = parsed?.call
-            if (call != null) {
-                val calls = JSONArray().put(
-                    OpenAiApi.toolCall("call_" + System.nanoTime().toString(36), call.name, call.arguments)
-                )
+            // Varias llamadas en un turno (parallel tool calls): se devuelven todas, cada una con su id.
+            if (callsValidas.isNotEmpty()) {
+                val calls = JSONArray().apply {
+                    callsValidas.forEachIndexed { i, c ->
+                        put(OpenAiApi.toolCall("call_" + System.nanoTime().toString(36) + "_" + i, c.name, c.arguments))
+                    }
+                }
                 respondJson(s, 200, OpenAiApi.chatCompletionToolCalls(id, model, created, calls, usage))
             } else {
                 if (nOpciones > 1) {
@@ -1599,12 +1606,13 @@ class ApiServer(
                 val raw = runBlocking { ChatCore.generate(
                     effectiveMessages, temperature, maxTokens, onDelta = {}, jsonSchema = schema, opts = opts
                 ) }
-                val call = ToolCalling.parseOutput(raw).call
-                    ?: ToolCalling.salvageCall(raw, tools)?.let { ToolCalling.Call(it.name, it.arguments) }
-                if (call != null) {
-                    val calls = JSONArray().put(
-                        OpenAiApi.toolCall("call_" + System.nanoTime().toString(36), call.name, call.arguments)
-                    )
+                val validas = ToolCalling.llamadasDe(raw, tools)
+                if (validas.isNotEmpty()) {
+                    val calls = JSONArray().apply {
+                        validas.forEachIndexed { i, c ->
+                            put(OpenAiApi.toolCall("call_" + System.nanoTime().toString(36) + "_" + i, c.name, c.arguments))
+                        }
+                    }
                     event(OpenAiApi.chatChunkToolCalls(id, model, created, calls))
                     event(OpenAiApi.chatChunkFinish(id, model, created, "tool_calls"))
                 } else {
@@ -2140,14 +2148,35 @@ class ApiServer(
         served++
         lastRequest = "#$served · ollama tools"
         val t0 = System.nanoTime()
-        val turno = runCatching {
-            runBlocking { ChatCore.runNativeTools(mensajesOai.toString(), tools.toString(), "auto", temp, numPredict, gen) }
-        }.getOrElse { e ->
-            return ollamaError(s, 500, e.message ?: e.javaClass.simpleName)
+        val declaradas = ToolCalling.parseTools(req)
+        // El camino nativo (plantilla de llama.cpp) solo existe para GGUF. Con LiteRT se usa el mismo
+        // sobre JSON que `/v1/chat/completions`: antes, con LiteRT, esto devolvía un 500.
+        val turno: ChatCore.NativeTurn = if (!ChatCore.usaGguf) {
+            val base = ArrayList<ChatCore.Msg>()
+            for (i in 0 until mensajesOai.length()) {
+                val m = mensajesOai.optJSONObject(i) ?: continue
+                base.add(ChatCore.Msg(m.optString("role", "user"), m.optString("content")))
+            }
+            val mensajes = ToolCalling.normalize(base) +
+                ChatCore.Msg("system", ToolCalling.instructions(declaradas))
+            val texto = runCatching {
+                runBlocking {
+                    ChatCore.generate(mensajes, temp, numPredict, onDelta = {}, jsonSchema = null, opts = gen)
+                }
+            }.getOrElse { e ->
+                return ollamaError(s, 500, e.message ?: e.javaClass.simpleName)
+            }
+            ChatCore.NativeTurn(texto, emptyList(), ChatCore.stopReason)
+        } else {
+            runCatching {
+                runBlocking { ChatCore.runNativeTools(mensajesOai.toString(), tools.toString(), "auto", temp, numPredict, gen) }
+            }.getOrElse { e ->
+                return ollamaError(s, 500, e.message ?: e.javaClass.simpleName)
+            }
         }
-        val llamadas = turno.calls.ifEmpty {
-            listOfNotNull(ToolCalling.salvageCall(turno.content, ToolCalling.parseTools(req)))
-        }
+        val llamadas: List<ToolCalling.Call> =
+            turno.calls.map { ToolCalling.Call(it.name, it.arguments) }
+                .ifEmpty { ToolCalling.llamadasDe(turno.content, declaradas) }
         val mensaje = JSONObject().put("role", "assistant")
         if (llamadas.isNotEmpty()) {
             mensaje.put("content", "")
