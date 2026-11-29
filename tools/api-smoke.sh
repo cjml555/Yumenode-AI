@@ -449,6 +449,21 @@ else
   bad "input_tokens con tools" "http=$code"
 fi
 
+# ---------------------------------------------------------------- visión (imagen en data URL)
+# Con un modelo que ve → 200 con choices; sin mmproj → 400 explicando el motivo. Nunca en silencio.
+cat > "$TMP/vis.json" <<'JSON'
+{"messages":[{"role":"user","content":[{"type":"text","text":"¿qué ves?"},{"type":"image_url","image_url":{"url":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=="}}]}],"max_tokens":8}
+JSON
+code=$(curl -sS -m 60 -o "$TMP/vis.out" -w '%{http_code}' -X POST "$BASE/v1/chat/completions" \
+  -H 'Content-Type: application/json' --data-binary @"$TMP/vis.json" 2>/dev/null)
+if [ "$code" = "200" ] && grep -q '"choices"' "$TMP/vis.out"; then
+  ok "visión (image_url data URL)"
+elif [ "$code" = "400" ] && grep -qiE 'no ve imágenes|multimodal|litertlm' "$TMP/vis.out"; then
+  ok "visión rechazada con motivo (modelo sin mmproj)"
+else
+  bad "visión (image_url)" "http=$code $(head -c 120 "$TMP/vis.out")"
+fi
+
 # ---------------------------------------------------------------- Ollama (/api/*)
 
 # /props: contexto y plantilla del modelo cargado, sacados del GGUF
