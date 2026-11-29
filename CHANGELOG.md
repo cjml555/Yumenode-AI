@@ -246,6 +246,16 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (visión por la API)
+- **Imágenes por HTTP** en `/v1/chat/completions` (`image_url` con data URL) y en `/v1/messages`
+  (bloques `image` con `source.type=base64`). Antes se descartaban **en silencio** y el modelo
+  contestaba sobre nada; ahora viajan al motor como mensaje multimodal.
+- **Se rechaza con motivo claro** lo que no se puede hacer: URL http(s) (no salimos a descargar nada),
+  más de 4 imágenes, más de 8 MB por imagen, tipo no soportado, `.litertlm` (sin visión por esta vía)
+  y modelo sin mmproj.
+- **El proyector visual se empareja solo**: si no hay uno elegido, se busca en `files/mmproj` un
+  `mmproj*.gguf` de la misma familia y talla; con dos candidatos no se elige ninguno (nunca a ciegas).
+
 ### Added (interruptor de protocolos)
 - **Ajustes → Servidor local** permite apagar familias de protocolo (Ollama, Anthropic, Responses,
   extras de llama.cpp): sus rutas devuelven **404** con el motivo, sin reiniciar el servicio.

@@ -266,6 +266,97 @@ class ApiServer(
     }
 
     /** This instance's status. Both roles each report readiness of their own type of model. */
+    // ─────────────── imágenes (visión por la API) ───────────────
+
+    /**
+     * Pares (mime, base64) de las partes de imagen del mensaje del usuario (OpenAI `image_url`).
+     * Una URL http(s) es un error explícito: no salimos a descargar nada en nombre del cliente.
+     */
+    private fun imagenesChatCompletions(req: JSONObject): Pair<List<Pair<String, String>>, String?> {
+        val msgs = req.optJSONArray("messages") ?: return emptyList<Pair<String, String>>() to null
+        val out = ArrayList<Pair<String, String>>()
+        for (i in 0 until msgs.length()) {
+            val m = msgs.optJSONObject(i) ?: continue
+            if (m.optString("role") != "user") continue
+            val c = m.opt("content") as? JSONArray ?: continue
+            for (j in 0 until c.length()) {
+                val parte = c.optJSONObject(j) ?: continue
+                if (parte.optString("type") != "image_url") continue
+                val url = when (val iu = parte.opt("image_url")) {
+                    is JSONObject -> iu.optString("url")
+                    is String -> iu
+                    else -> ""
+                }
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    return emptyList<Pair<String, String>>() to
+                        "no se descargan imágenes por URL: mándala incrustada en base64 " +
+                        "(data:image/png;base64,…)"
+                }
+                val cab = ApiImages.cabecera(url) ?: return emptyList<Pair<String, String>>() to
+                    "imagen ilegible: se espera una data URL (data:image/png;base64,…); " +
+                    "tipos admitidos: ${ApiImages.MIMES.joinToString()}"
+                out.add(cab.mime to cab.base64)
+            }
+        }
+        return out to null
+    }
+
+    /** Lo mismo para Anthropic: bloques `{"type":"image","source":{…}}`. */
+    private fun imagenesAnthropic(req: JSONObject): Pair<List<Pair<String, String>>, String?> {
+        val msgs = req.optJSONArray("messages") ?: return emptyList<Pair<String, String>>() to null
+        val out = ArrayList<Pair<String, String>>()
+        for (i in 0 until msgs.length()) {
+            val m = msgs.optJSONObject(i) ?: continue
+            if (m.optString("role") != "user") continue
+            val c = m.opt("content") as? JSONArray ?: continue
+            for (j in 0 until c.length()) {
+                val parte = c.optJSONObject(j) ?: continue
+                if (parte.optString("type") != "image") continue
+                val src = parte.optJSONObject("source")
+                    ?: return emptyList<Pair<String, String>>() to "bloque image sin source"
+                if (src.optString("type") != "base64") {
+                    return emptyList<Pair<String, String>>() to
+                        "solo se admite source.type=base64 (no se descargan URLs)"
+                }
+                val mime = src.optString("media_type").lowercase()
+                if (!ApiImages.valida(mime)) {
+                    return emptyList<Pair<String, String>>() to
+                        "media_type no soportado: $mime (admite ${ApiImages.MIMES.joinToString()})"
+                }
+                out.add(mime to src.optString("data"))
+            }
+        }
+        return out to null
+    }
+
+    /**
+     * Decodifica, valida y comprueba que el modelo pueda ver. Devuelve el motivo del rechazo en vez
+     * de mandar la imagen a un motor que la ignoraría: callar sería peor que fallar.
+     */
+    private fun imagenesListas(pares: List<Pair<String, String>>): Pair<List<ChatCore.Imagen>, String?> {
+        if (pares.isEmpty()) return emptyList<ChatCore.Imagen>() to null
+        if (pares.size > ApiImages.MAX_POR_PETICION) {
+            return emptyList<ChatCore.Imagen>() to
+                "demasiadas imágenes: ${pares.size} (máximo ${ApiImages.MAX_POR_PETICION} por petición)"
+        }
+        if (!ChatCore.usaGguf) {
+            return emptyList<ChatCore.Imagen>() to
+                "la visión por la API necesita un GGUF multimodal: los .litertlm no la reciben por esta vía"
+        }
+        if (!ChatCore.visionOk) {
+            return emptyList<ChatCore.Imagen>() to
+                "el modelo cargado no ve imágenes: carga un GGUF multimodal con su mmproj"
+        }
+        val out = ArrayList<ChatCore.Imagen>()
+        for ((mime, b64) in pares) {
+            val bytes = runCatching { ApiImages.decodificar(b64) }.getOrNull()
+                ?: return emptyList<ChatCore.Imagen>() to "base64 inválido en una imagen"
+            ApiImages.problema(bytes, mime)?.let { return emptyList<ChatCore.Imagen>() to it }
+            out.add(ChatCore.Imagen(bytes, mime))
+        }
+        return out to null
+    }
+
     /**
      * `/v1/rerank`: `{query, documents:[…], top_n?}` → documentos ordenados por relevancia.
      * Necesita un modelo reranker cargado (bge-reranker y similares).
@@ -858,6 +949,18 @@ class ApiServer(
         if (!ChatCore.isReady()) {
             return respondJson(s, 503, ResponsesApi.error("no hay modelo cargado en la app"))
         }
+        // Las imágenes de `/v1/responses` (input_image) todavía no se entregan al motor: mejor decirlo
+        // que devolver una respuesta que finge haberlas visto.
+        val crudoInput = req.opt("input")?.toString() ?: ""
+        if (crudoInput.contains("\"input_image\"") || crudoInput.contains("\"image_url\"")) {
+            return respondJson(
+                s, 400,
+                ResponsesApi.error(
+                    "las imágenes aún no se admiten en /v1/responses: usa /v1/chat/completions (image_url)",
+                    "invalid_request_error",
+                ),
+            )
+        }
         if (ChatCore.busy) return busy(s, "The model is busy with another request. Retry shortly.")
         val maxTokens = (req.opt("max_output_tokens") as? Number)?.toInt()?.takeIf { it > 0 }
         val temperatura = (req.opt("temperature") as? Number)?.toFloat()
@@ -1000,11 +1103,21 @@ class ApiServer(
         val temperatura = (req.opt("temperature") as? Number)?.toFloat()
         val paradas = req.optJSONArray("stop_sequences")
             ?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
-        val opts = ChatCore.GenOptions(
+        // Imágenes (bloques `image`): se pasan al motor aparte del texto.
+        val (paresImgA, errImgA) = imagenesAnthropic(req)
+        if (errImgA != null) {
+            return respondJson(s, 400, AnthropicApi.error("invalid_request_error", errImgA))
+        }
+        val (imagenesA, errVisorA) = imagenesListas(paresImgA)
+        if (errVisorA != null) {
+            return respondJson(s, 400, AnthropicApi.error("invalid_request_error", errVisorA))
+        }
+        var opts = ChatCore.GenOptions(
             topP = (req.opt("top_p") as? Number)?.toFloat(),
             topK = (req.opt("top_k") as? Number)?.toInt()?.takeIf { it > 0 },
             stop = paradas,
         )
+        if (imagenesA.isNotEmpty()) opts = opts.copy(images = imagenesA)
         val id = "msg_" + System.nanoTime().toString(36) + (1000..9999).random()
         val modelo = ChatCore.modelName ?: req.optString("model", "")
         val stream = req.optBoolean("stream", false)
@@ -1263,8 +1376,27 @@ class ApiServer(
             ToolCalling.responseFormatSchema(req)
         } else null
         val schema = toolSchema ?: formatSchema
+        // Imágenes del turno del usuario: viajan aparte del texto, no se aplanan con él.
+        val (paresImg, errImg) = imagenesChatCompletions(req)
+        if (errImg != null) {
+            return respondJson(s, 400, OpenAiApi.error(errImg, OpenAiApi.ErrorType.INVALID_REQUEST))
+        }
+        val (imagenes, errVision) = imagenesListas(paresImg)
+        if (errVision != null) {
+            return respondJson(s, 400, OpenAiApi.error(errVision, OpenAiApi.ErrorType.INVALID_REQUEST))
+        }
         // Parámetros de muestreo por petición (top_p, top_k, seed, stop, penalizaciones…).
-        val opts = SamplingParams.from(req)
+        if (imagenes.isNotEmpty() && tools.isNotEmpty()) {
+            return respondJson(
+                s, 400,
+                OpenAiApi.error(
+                    "la visión con herramientas todavía no está soportada: manda la imagen sin `tools`",
+                    OpenAiApi.ErrorType.INVALID_REQUEST,
+                ),
+            )
+        }
+        var opts = SamplingParams.from(req)
+        if (imagenes.isNotEmpty()) opts = opts.copy(images = imagenes)
         val effectiveMessages = when {
             tools.isNotEmpty() -> ToolCalling.normalize(messages) +
                 ChatCore.Msg("system", ToolCalling.instructions(tools, forcedTool, afterToolResult))

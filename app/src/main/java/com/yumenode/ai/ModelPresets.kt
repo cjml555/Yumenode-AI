@@ -54,6 +54,24 @@ object ModelPresets {
      * familia**: un draft de otra familia no comparte tokenizador y la decodificación especulativa
      * solo produce rechazos o basura.
      */
+    /**
+     * ¿Este `mmproj` corresponde a este modelo? Se compara la **familia** del nombre: el proyector
+     * de Qwen2-VL no sirve para Qwen2.5, y cargarlo mal produce respuestas inventadas.
+     */
+    fun coincideMmproj(modelo: String, mmproj: String): Boolean {
+        if (!mmproj.startsWith("mmproj", true)) return false
+        val m = normalizar(modelo)
+        // "qwen2-vl-2b-instruct-q4_k_m" vs "mmproj-qwen2-vl-2b-f16": basta con que compartan la
+        // familia y el tamaño; se exige familia + talla para no cruzar 2B con 7B.
+        val familia = Regex("(qwen2-vl|qwen2\\.5-vl|llava|smolvlm|gemma-?3|minicpm-v|internvl)").find(m)?.value
+            ?: return false
+        if (!normalizar(mmproj).contains(familia)) return false
+        val talla = Regex("(\\d+(?:\\.\\d+)?b)").find(m)?.value ?: return true
+        return normalizar(mmproj).contains(talla)
+    }
+
+    private fun normalizar(s: String): String = s.lowercase().replace('_', '-')
+
     fun isCompatibleDraft(target: String?, candidate: String?): Boolean {
         if (target.isNullOrBlank() || candidate.isNullOrBlank()) return false
         if (!candidate.contains("draft", ignoreCase = true)) return false

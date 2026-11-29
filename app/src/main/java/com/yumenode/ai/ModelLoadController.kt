@@ -158,6 +158,29 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
      * familia** (un draft de otra familia no comparte tokenizador y solo añade errores). Si no hay
      * ninguno, se carga sin decodificación especulativa — nunca se adivina.
      */
+    /**
+     * Proyector visual emparejado con el modelo, si el usuario no eligió uno: se busca en
+     * `files/mmproj` un `mmproj*.gguf` cuya familia coincida con la del modelo **y solo uno**.
+     * Con dos candidatos no se adivina: cargar el proyector equivocado da respuestas inventadas.
+     */
+    private fun mmprojAuto(modelPath: String): String? {
+        val dir = File(host.activity.filesDir, "mmproj")
+        val candidatos = dir.listFiles { f: File -> f.isFile && f.name.endsWith(".gguf", true) }
+            ?.filter { ModelPresets.coincideMmproj(modelPath.substringAfterLast('/'), it.name) }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        if (candidatos.isEmpty()) return null
+        if (candidatos.size > 1) {
+            android.util.Log.w(
+                "YumenodeVision",
+                "varios mmproj encajan con el modelo: ${candidatos.joinToString { it.name }}; no se elige ninguno",
+            )
+            return null
+        }
+        android.util.Log.i("YumenodeVision", "mmproj emparejado: ${candidatos[0].name}")
+        return candidatos[0].absolutePath
+    }
+
     private fun draftFor(modelPath: String): String? {
         val m = File(modelPath)
         val candidato = m.parentFile?.listFiles { f ->
@@ -183,7 +206,7 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
             ctxSize = host.chatParams.ctx(),
             maxOut = host.chatParams.maxOut(),
             threads = cpus,
-            mmprojPath = host.mmprojPath,
+            mmprojPath = host.mmprojPath ?: mmprojAuto(path),
             gpuLayers = gpuLayers,
             cacheTypeK = KvCacheConfig.type(host.activity),
             cacheTypeV = KvCacheConfig.type(host.activity),

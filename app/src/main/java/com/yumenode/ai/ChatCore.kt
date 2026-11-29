@@ -23,6 +23,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.ladenthin.llama.LlamaModel
 import net.ladenthin.llama.value.StopReason
+import net.ladenthin.llama.value.ChatMessage
+import net.ladenthin.llama.value.ContentPart
 import net.ladenthin.llama.parameters.InferenceParameters
 import net.ladenthin.llama.value.Pair as LlamaPair
 
@@ -56,6 +58,12 @@ object ChatCore {
 
     /** Whether model supports image input (currently API text-only, kept for future multimodal interface) */
     @Volatile var visionOk = false
+
+    /** ¿El modelo cargado es un GGUF de llama.cpp? El multimodal de la API solo va por ahí. */
+    val usaGguf: Boolean get() = llama != null
+
+    /** Una imagen para el camino multimodal: bytes y tipo MIME. */
+    data class Imagen(val bytes: ByteArray, val mime: String)
 
     /** El .litertlm cargado sabe razonar (la API lo activa salvo que el cliente lo apague). */
     @Volatile private var liteRtThinking = false
@@ -178,6 +186,8 @@ object ChatCore {
         /** `logit_bias` de OpenAI tal cual ({"token_id": sesgo}) en JSON. */
         val logitBias: String? = null,
         val topNSigma: Float? = null,
+        /** Imágenes de la última pregunta (visión, solo GGUF con mmproj). */
+        val images: List<Imagen> = emptyList(),
         /** `reasoning_effort:"none"` (o `thinking:false`) apaga el razonamiento en LiteRT. */
         val thinking: Boolean? = null,
     )
@@ -207,7 +217,8 @@ object ChatCore {
                 if (eng != null) runLiteRt(eng, messages, temperature, maxTokens, opts, onDelta)
                 else {
                     val lm = llama ?: throw IllegalStateException("未加载对话模型")
-                    runGguf(lm, messages, temperature, maxTokens, onDelta, jsonSchema, opts, onLogprob, onAnswerToken)
+                    runGguf(lm, messages, temperature, maxTokens, onDelta, jsonSchema, opts,
+                        onLogprob, onAnswerToken)
                 }
             }
         } finally {
@@ -600,7 +611,6 @@ object ChatCore {
             ?.let { params = params.withDryMultiplier(it) }
         opts.topNSigma?.let { params = params.withTopNSigma(it) }
         opts.logitBias?.let { params = params.withLogitBiasJson(it) }
-
         busy = true
         cancelFlag = false
         if (gpuPriority) Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
@@ -760,6 +770,24 @@ object ChatCore {
             ?.let { params = params.withDryMultiplier(it) }
         opts.topNSigma?.let { params = params.withTopNSigma(it) }
         opts.logitBias?.let { params = params.withLogitBiasJson(it) }
+        // Visión: la **última pregunta** pasa a multimodal (texto + imágenes); el resto del historial
+        // sigue en texto, que es lo que espera la plantilla del modelo.
+        val imagenes = opts.images
+        if (imagenes.isNotEmpty()) {
+            val ultimoUsuario = msgs.indexOfLast { it.key == "user" }
+            val chat = msgs.mapIndexed { i, m ->
+                if (i == ultimoUsuario) {
+                    val partes = ArrayList<ContentPart>()
+                    if (m.value.isNotEmpty()) partes.add(ContentPart.text(m.value))
+                    imagenes.forEach { partes.add(ContentPart.imageBytes(it.bytes, it.mime)) }
+                    ChatMessage.userMultimodal(*partes.toTypedArray())
+                } else {
+                    ChatMessage(m.key, m.value)
+                }
+            }
+            params = params.withMessages(chat)
+            android.util.Log.i("YumenodeVision", "multimodal: ${imagenes.size} imagen(es), msgs=${chat.size}")
+        }
 
         // Decodificación restringida REAL. El campo que el binding entiende es
         // `json_schema` (lo convierte el propio motor a GBNF): el constructor de
