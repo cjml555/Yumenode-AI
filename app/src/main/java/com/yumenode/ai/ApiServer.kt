@@ -47,6 +47,8 @@ class ApiServer(
     private val role: Role,
     /** Carpeta de modelos (`files/models`): `/api/tags` de Ollama lista lo que hay en disco. */
     private val modelsDir: java.io.File? = null,
+    /** ¿Se atiende esta ruta? Apagar una familia de protocolo devuelve 404 en sus rutas. */
+    private val permitido: (method: String, path: String) -> Boolean = { _, _ -> true },
     private val log: (String) -> Unit,
 ) {
 
@@ -132,6 +134,20 @@ class ApiServer(
                 respondJson(s, 401, OpenAiApi.error("Invalid API key", OpenAiApi.ErrorType.INVALID_REQUEST))
                 return
             }
+        }
+
+        // Protocolos apagados en Ajustes: 404 explícito, no un 500 confuso. No ahorra CPU
+        // (comparten servidor); sirve para no dejar expuesto lo que no se usa.
+        if (!permitido(method, path)) {
+            respondJson(
+                s, 404,
+                OpenAiApi.error(
+                    "protocolo deshabilitado en la app: actívalo en Ajustes → Servidor local" +
+                        " (deshabilitado: ${ApiProtocols.familia(path)})",
+                    OpenAiApi.ErrorType.INVALID_REQUEST,
+                ),
+            )
+            return
         }
 
         // Cluster forward for non-streaming chat completions and image generations

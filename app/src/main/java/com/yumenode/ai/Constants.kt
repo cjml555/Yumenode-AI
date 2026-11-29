@@ -33,6 +33,12 @@ internal const val MAX_TAG_ROUNDS = 2
 internal const val KEY_CHAT_THINK = "chatThink"
 /** Backend elegido en «Modo de backend» (false = CPU, true = GPU). Último usado (respaldo). */
 internal const val KEY_BACKEND_GPU = "chatBackendGpu"
+// ---- protocolos servidos por el servidor local (por defecto, todos) ----
+internal const val KEY_API_OLLAMA = "apiProtoOllama"
+internal const val KEY_API_ANTHROPIC = "apiProtoAnthropic"
+internal const val KEY_API_RESPONSES = "apiProtoResponses"
+internal const val KEY_API_LLAMACPP = "apiProtoLlamaCpp"
+
 /** Prefijo de la preferencia **por modelo**: `chatBackendGpu:<archivo>`. */
 internal const val KEY_BACKEND_GPU_PREFIX = "chatBackendGpu:"
 

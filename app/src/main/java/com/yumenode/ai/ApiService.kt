@@ -275,6 +275,17 @@ class ApiService : Service() {
         val srv = ApiServer(
             port, key, role,
             modelsDir = java.io.File(applicationContext.filesDir, "models"),
+            // Se lee en cada petición: cambiar los interruptores surte efecto sin reiniciar.
+            permitido = { m, p ->
+                val pr = prefs()
+                ApiProtocols.permitido(
+                    m, p,
+                    ollama = pr.getBoolean(KEY_API_OLLAMA, true),
+                    anthropic = pr.getBoolean(KEY_API_ANTHROPIC, true),
+                    responses = pr.getBoolean(KEY_API_RESPONSES, true),
+                    llamacpp = pr.getBoolean(KEY_API_LLAMACPP, true),
+                )
+            },
         ) { msg ->
             if (role == ApiServer.Role.CHAT) chatLast = msg else drawLast = msg
         }

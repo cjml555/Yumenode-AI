@@ -736,4 +736,11 @@
     <string name="s_mem_gpu_fallback">模型（%1$d MB）放不进 GPU 显存（%2$d MB 可用）：改为在 CPU 上加载，以免系统关闭应用。</string>
     <string name="s_mem_no_cabe">内存不足以加载 %1$d MB 的模型（%2$d MB 可用，即使在 CPU 上）。请关闭其他应用或使用更小的量化。</string>
     <string name="md_046">Alibaba Qwen 3 1.7B - LiteRT 中的混合推理，适配 4 GB 设备</string>
+
+    <string name="s_api_proto_title">已启用的协议</string>
+    <string name="s_api_proto_ollama">Ollama (/api/*)</string>
+    <string name="s_api_proto_anthropic">Anthropic (/v1/messages)</string>
+    <string name="s_api_proto_responses">OpenAI Responses (/v1/responses)</string>
+    <string name="s_api_proto_llamacpp">llama.cpp 扩展 (/tokenize, /detokenize, /infill, /props)</string>
+    <string name="s_api_proto_hint">关闭后其路由返回 404。这不节省 CPU（共用同一个服务器），但会减少暴露的接口。OpenAI 兼容接口始终开启。</string>
 </resources>

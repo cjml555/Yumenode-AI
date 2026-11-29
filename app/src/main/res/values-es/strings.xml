@@ -749,4 +749,11 @@
     <string name="md_045">Qwen2.5 Coder 3B: mejor código, más RAM y más lento que el 1.5B; merece la pena para trabajo real.</string>
     <string name="s_mem_gpu_fallback">El modelo (%1$d MB) no cabe en la memoria de la GPU (%2$d MB libres): se carga en CPU para que el sistema no cierre la app.</string>
     <string name="s_mem_no_cabe">No hay memoria libre para un modelo de %1$d MB (%2$d MB libres), ni siquiera en CPU. Cierra apps o usa una cuantización menor.</string>
+
+    <string name="s_api_proto_title">Protocolos servidos</string>
+    <string name="s_api_proto_ollama">Ollama (/api/*)</string>
+    <string name="s_api_proto_anthropic">Anthropic (/v1/messages)</string>
+    <string name="s_api_proto_responses">OpenAI Responses (/v1/responses)</string>
+    <string name="s_api_proto_llamacpp">Extras de llama.cpp (/tokenize, /detokenize, /infill, /props)</string>
+    <string name="s_api_proto_hint">Apagar uno devuelve 404 en sus rutas. No ahorra CPU —todos comparten un mismo servidor—, pero deja de exponer lo que no usa. OpenAI-compatible siempre está activo.</string>
 </resources>

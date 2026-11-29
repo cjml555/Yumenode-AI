@@ -246,6 +246,13 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (interruptor de protocolos)
+- **Ajustes → Servidor local** permite apagar familias de protocolo (Ollama, Anthropic, Responses,
+  extras de llama.cpp): sus rutas devuelven **404** con el motivo, sin reiniciar el servicio.
+  OpenAI-compatible y `/health` no se apagan. No ahorra CPU —las cuatro comparten un mismo servidor y
+  un mismo despacho, medido en 0,08 % en reposo—, pero deja de exponer lo que no se usa. Verificado en
+  dispositivo con las cuatro.
+
 ### Added (catálogo LiteRT y avisos de memoria)
 - **Qwen 3 1.7B LiteRT** (932 MB, `Qwen3-1.7B_dynamic_wi4b32_afp32`) en el catálogo: es el que cabe en
   equipos de 4–6 GB, donde el 4B no entra.

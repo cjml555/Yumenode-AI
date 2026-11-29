@@ -167,6 +167,36 @@ class ApiBlockBuilder(
         val toggleBtn = ui.actionButton(activity.getString(R.string.s_407)) { onToggle(role) }
         card.addView(toggleBtn, matchWrap().apply { topMargin = dp(8) })
 
+        // Qué protocolos se sirven. No es ahorro de CPU (todos comparten servidor y despacho): es
+        // no dejar expuestas rutas que no se usan.
+        if (role == ApiServer.Role.CHAT) {
+            card.addView(
+                ui.hintText(activity.getString(R.string.s_api_proto_title)),
+                matchWrap().apply { topMargin = dp(10) },
+            )
+            listOf(
+                KEY_API_OLLAMA to R.string.s_api_proto_ollama,
+                KEY_API_ANTHROPIC to R.string.s_api_proto_anthropic,
+                KEY_API_RESPONSES to R.string.s_api_proto_responses,
+                KEY_API_LLAMACPP to R.string.s_api_proto_llamacpp,
+            ).forEach { (clave, etiqueta) ->
+                val casilla = android.widget.CheckBox(activity).apply {
+                    text = activity.getString(etiqueta)
+                    textSize = 12.5f
+                    setTextColor(pal.text)
+                    isChecked = chatPrefs.getBoolean(clave, true)
+                    setOnCheckedChangeListener { _, activo ->
+                        chatPrefs.edit().putBoolean(clave, activo).apply()
+                    }
+                }
+                card.addView(casilla, matchWrap())
+            }
+            card.addView(
+                ui.hintText(activity.getString(R.string.s_api_proto_hint)),
+                matchWrap(),
+            )
+        }
+
         extraNotes.forEach { card.addView(it, matchWrap().apply { topMargin = dp(6) }) }
 
         val statsTv = TextView(activity).apply {
