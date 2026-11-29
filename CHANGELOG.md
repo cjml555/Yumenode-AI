@@ -4,7 +4,206 @@ All notable changes to this project are documented in this file.
 Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.6.0] - 2026-11-28
+
+**Hito: la API local habla los cuatro protocolos completos —OpenAI, Ollama, Anthropic y
+Responses— con imágenes, descargas y varias herramientas por turno, y el proyecto vuelve a ser
+una sola app.** El servidor deja de descartar cosas en silencio: lo que no puede hacer, lo dice.
+
+### Added (visión por la API)
+- **Imágenes por HTTP** en `/v1/chat/completions` (`image_url` con data URL) y en `/v1/messages`
+  (bloques `image` con `source.type=base64`). Antes se descartaban **en silencio** y el modelo
+  contestaba sobre nada; ahora viajan al motor como mensaje multimodal.
+- **Se rechaza con motivo claro** lo que no se puede hacer: URL http(s) (no salimos a descargar nada),
+  más de 4 imágenes, más de 8 MB por imagen, tipo no soportado, `.litertlm` (sin visión por esta vía)
+  y modelo sin mmproj.
+- **El proyector visual se empareja solo**: si no hay uno elegido, se busca en `files/mmproj` un
+  `mmproj*.gguf` de la misma familia y talla; con dos candidatos no se elige ninguno (nunca a ciegas).
+
+### Added (varias tool_calls en un turno)
+- **Varias llamadas a herramientas en la misma respuesta** ("parallel tool calls"), en los cuatro
+  protocolos: `/v1/chat/completions` (array `tool_calls` y streaming con `index`), `/v1/messages`
+  (varios bloques `tool_use`), `/v1/responses` (varios `function_call` con su `call_id`) y
+  `/api/chat` de Ollama.
+- El formato aceptado es `{"tool_calls":[{…},{…}]}` o directamente un array; la gramática de GGUF
+  también lo permite, con un máximo igual al número de herramientas declaradas.
+- **Rescate de JSON truncado**: un modelo que corta la respuesta a media llamada (`…,"{"tool":"x",`)
+  ya no pierde las llamadas completas que sí emitió.
+- `/api/chat` de Ollama **deja de devolver 500** cuando el modelo es LiteRT (no hay camino nativo):
+  usa el mismo sobre que `/v1/chat/completions`.
+
+### Added (herramientas en Anthropic y Responses)
+- **Tool calling completo** en `/v1/messages` (`tool_use` con `input_schema`) y en `/v1/responses`
+  (`function_call` con los argumentos como cadena JSON y `call_id`), con su vuelta
+  (`tool_result` / `function_call_output`) y streaming (`input_json_delta`,
+  `function_call_arguments.delta`).
+- **Una llamada a una herramienta no declarada ya no se acepta**: en los caminos sin decodificación
+  restringida el modelo puede inventarse el nombre (se vio devolver el `call_id` como nombre).
+- **Con el resultado de una herramienta en la mano se responde sin el sobre**: si se deja puesto, los
+  modelos vuelven a llamar en bucle (medido con gemma-2-2b y el coder 0.5B).
+- **Los turnos se fusionan por rol**: dos mensajes `user` seguidos hacen que llama.cpp no pueda
+  compilar la plantilla de gemma (`loop.index0 % 2`) y la petición fallaba con 500.
+
+### Added (Anthropic y Responses)
+- **`POST /v1/messages`** (API de Anthropic): Claude Code y el SDK de Anthropic apuntando al teléfono.
+  `system` aparte, contenido por bloques (`text`, `tool_use`, `tool_result`), herramientas con
+  `input_schema`, `stop_reason` (`end_turn` / `max_tokens` / `tool_use`) y `usage` con `input_tokens` y
+  `output_tokens`. Streaming SSE con el orden de Anthropic (`message_start`, `ping`,
+  `content_block_start/delta/stop`, `message_delta`, `message_stop`) y `input_json_delta` para las
+  herramientas.
+- **`POST /v1/responses`** (API de Responses): `input` como texto o lista de mensajes, `instructions`
+  como sistema, salida en `output[].content[]` con `output_text`, `usage` con los tres contadores y
+  streaming con `response.created`, `output_item.added`, `output_text.delta/done` y
+  `response.completed`. Las herramientas de esta API **todavía no** se traducen.
+
+### Added (/api/pull)
+- **`/api/pull` descarga de verdad** del catálogo: acepta el nombre de Ollama (`qwen3:1.7b`), el del
+  archivo o la clave, y emite NDJSON con progreso (`completed`, `total`, `percent`) y `success`.
+  Si el modelo ya está en disco responde `already downloaded` sin bajar nada. Con varias candidatas
+  (p. ej. `qwen3` a secas) **no adivina**: 404 enumerando las que encajan, porque un error aquí son
+  gigabytes.
+- `/api/push`, `/api/create`, `/api/copy` y `/api/delete` siguen en 501 con el motivo.
+
+### Added (compatible con Ollama)
+- **Protocolo de Ollama** bajo `/api/*`, para que Open WebUI y los SDK de Ollama usen el teléfono sin
+  adaptador: `/api/version`, `/api/tags` (los GGUF del disco con familia, parámetros y cuantización),
+  `/api/ps`, `/api/show`, `/api/chat` (NDJSON en streaming y de una vez, con `options` y con `tools`),
+  `/api/generate` y `/api/embed` + `/api/embeddings`.
+- Las **herramientas** de `/api/chat` devuelven los argumentos como **objeto**, que es lo que espera
+  Ollama, y se reutiliza el rescate de llamadas escritas como texto.
+- `/api/pull|push|create|copy|delete` responden **501 explicando** que aquí no hay registro de modelos,
+  en vez de fingir un repositorio.
+
+### Added (`/tokenize` y `/detokenize`)
+- **`POST /tokenize`** `{content, add_special?, with_pieces?}` → ids reales del tokenizador del modelo,
+  y **`POST /detokenize`** `{tokens:[…]}` → el texto. Sirve para saber cuánto ocupa un prompt de
+  verdad: la app estima con 4 caracteres por token y en español se queda corta —medido: **12 tokens
+  reales frente a 9,8 estimados**—.
+- Ida y vuelta exacta: `detokenize(tokenize(x)) == x`.
+
+### Added (`/v1/rerank` y draft model)
+- **`POST /v1/rerank`** (`/rerank` también): `{query, documents, top_n?}` → documentos ordenados por
+  relevancia, con `relevance_score` (logit del motor) y `score` (sigmoide, 0..1, que es lo que esperan
+  muchos clientes). El cargador activa el reranking solo si el fichero parece un reranker
+  (`bge-reranker`, `*-rerank`).
+- **Decodificación especulativa (draft model)**: si en `models/` hay un GGUF con `draft` en el nombre
+  y **de la misma familia** que el modelo cargado, se usa como draft (`setModelDraft`, `draft_max`).
+  Regla de emparejamiento en `ModelPresets.isCompatibleDraft`, con tests: un draft de otra familia no
+  comparte tokenizador y solo daría rechazos, así que se ignora.
+
+### Added (contadores de tokens de entrada)
+- **`/v1/chat/completions/input_tokens`**, **`/v1/responses/input_tokens`** y
+  **`/v1/messages/count_tokens`** (Anthropic): devuelven `{"input_tokens": N}` sin generar. Cuentan el
+  prompt **ya renderizado con la plantilla** —y las instrucciones de herramienta si vienen—, no la
+  suma de textos. Verificado: el contador da **45** y la misma petición generando reporta
+  `usage.prompt_tokens: 45`; con herramientas sube a 134 porque las instrucciones van en el prompt.
+
+### Added (interruptor de protocolos)
+- **Ajustes → Servidor local** permite apagar familias de protocolo (Ollama, Anthropic, Responses,
+  extras de llama.cpp): sus rutas devuelven **404** con el motivo, sin reiniciar el servicio.
+  OpenAI-compatible y `/health` no se apagan. No ahorra CPU —las cuatro comparten un mismo servidor y
+  un mismo despacho, medido en 0,08 % en reposo—, pero deja de exponer lo que no se usa. Verificado en
+  dispositivo con las cuatro.
+
+### Added (herramientas en LiteRT)
+- **Tool calling con modelos `.litertlm`**: antes se respondía 400. Ahora se describe cada herramienta
+  en un mensaje de sistema, se pide la llamada como JSON y se traduce a `tool_calls` (con rescate por
+  conteo de llaves si el modelo la escribe suelta). Verificado con qwen3-0.6b: `finish_reason:
+  "tool_calls"` y `get_weather({"city":"Toluca"})`, tanto de una vez como en streaming.
+  Con `.gguf` todo sigue igual: gramática y plantilla nativa, sin cambios.
+
+### Changed (LiteRT-LM 0.18.0 → 0.20.0)
+- Dependencia actualizada a **litertlm-android 0.20.0** (compila e instala sin cambios de código).
+  Novedades que nos sirven: **decodificación especulativa** (`SpeculativeDecodingConfig` con
+  `OFF/ON/ADAPTIVE` y `lenience`), **`tool_choice` nativo** (`ToolChoice.Auto/None/Required/
+  ForcedFunction/AllowedTools`), enmascarado de logits acelerado en GPU (JSON restringido más rápido)
+  y modelos de voz (ASR: Qwen3-ASR; TTS: Kokoro, Qwen3-TTS).
+- **El desvío GPU/CPU no se corrige con la 0.20.0**: mismo prompt y `seed=42`, la GPU generó 56
+  tokens (198 caracteres, 16,8 s) y la CPU 112 (389 caracteres, 67,6 s). El texto difiere desde la
+  primera frase, así que es numérica del delegado con int4, no el muestreo. La GPU va 4× más rápida
+  en esa prueba, pero contesta menos.
+
+### Fixed (LiteRT-LM)
+- **`failed to create engine: invalid argument cache directory`**: el directorio de caché del motor
+  apuntaba a `getExternalFilesDir(null)/ai` y **nunca se creaba** (y podía ser `File(null, "ai")` si
+  el almacenamiento externo no estaba montado). Ahora se crea y hay respaldo al caché interno; el
+  modelo carga con la ruta real.
+- **El camino de la API ignoraba el muestreo**: `top_k`/`top_p`/`seed` estaban fijos en 40/0,95/al azar.
+  Ahora salen de la petición y del preset de la familia (verificado: `top_k=5 top_p=0.5 seed=42`).
+- **El razonamiento se forzaba a `false` en dos sitios** (config de conversación y `sendMessageAsync`)
+  con presupuesto 0. Ahora respeta `thinking`, `reasoning_effort` y el presupuesto `-1`.
+- **`stop` en LiteRT**: el motor no acepta cadenas de parada; se cortan en el texto y se detiene la
+  generación (verificado: «uno dos tres…» con `stop=["tres"]` → «uno dos »).
+- **Parámetros imposibles en LiteRT** (`tools`, `response_format`, `logprobs`) ahora responden 400
+  explicando que hace falta un `.gguf`, en vez de ignorarse en silencio.
+- Retirado del catálogo **LFM 2.5 1.2B Thinking**: carga pero no produce texto (ni por UI ni por API;
+  verificado con qwen3-0.6b como control). No se deja una ficha que descarga 700 MB para nada.
+
+### Added (guardián de memoria antes de cargar)
+- Antes de crear el motor se compara el tamaño del modelo con `MemAvailable` y los factores **medidos**
+  en este equipo (`InferencePerfProfile.fitsInMemory`): LiteRT en GPU necesita ~3× el fichero, en CPU
+  ~1,9×, GGUF ~1,3× (usa mmap), más 512 MB de reserva. Si lo pedido no cabe, **baja a CPU con aviso**;
+  si no cabe de ninguna forma, **no carga y lo explica** en vez de morir a mitad de la respuesta.
+- Verificado en el Edge 50 Fusion: con el qwen3-4B y GPU elegida, el log dice
+  `no cabe ni en CPU (2167 MB, libre 3794 MB)` y la app sigue viva; el qwen3-0.6B sigue cargando en
+  GPU sin avisos. 5 tests nuevos (**431 en total**).
+
+### Investigado (GPU en LiteRT)
+- **No recorta: se detiene antes.** Con `temperature=0` (voraz, misma semilla) los dos backends
+  divergen **en el primer token** — CPU escribe «1, 2, 3…» y GPU «El, uno, dos…». Con muestreo voraz,
+  logits idénticos darían el mismo texto: **los logits difieren** (el delegado calcula en fp16 y el
+  modelo es int4), así que la GPU llega a su EOS mucho antes. No es el límite de tokens (con
+  `max_tokens=200` y un prompt largo generó 200), ni el muestreo, ni nuestro código.
+
+### Investigado (GPU con modelos grandes)
+- **qwen3-4B en GPU**: genera igual que en CPU (60 tokens en la prueba voraz, el mismo recuento) pero
+  **el sistema mata el proceso** al responder — presión de memoria, con el resto de apps en caché
+  muriendo en el mismo segundo. En CPU el mismo modelo vive con **3,9 GB de PSS** y 1,6 GB de heap
+  nativo; en GPU hace falta memoria para los pesos **y** para los búferes.
+- En **CPU** el 4B va a **6,4 caracteres/s** (200 tokens en 104,7 s) y responde completo.
+- El desvío de longitud visto con 0,6 B **no aparece con 4 B**: ahí GPU y CPU producen el mismo número
+  de tokens. El problema de los modelos pequeños int4 era su sensibilidad a la precisión, no el tamaño.
+
+### Added (catálogo de modelos)
+- **Tres modelos abliterados** (sin rechazos aprendidos), con URL y tamaño **verificados con HEAD** en
+  los dos mirrors: Qwen2.5 3B Abliterated Q4_K_M (2,10 GB), Huihui Qwen3.5 2B Abliterated Q4_K_M
+  (1,27 GB, con razonamiento) y Hermes 3 Llama 3.2 3B Abliterated Q4_K_M (2,02 GB).
+
+- **Tres Qwen2.5 Coder** (0.5B / 1.5B / 3B Instruct Q4_K_M, repos oficiales de Qwen) para `/infill`:
+  son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
+  la app y pidiéndole una función a medias → «return a + b».
+
+### Fixed (catálogo)
+- **Tamaños que no coincidían con el fichero real**, comprobando las 29 entradas con HEAD:
+  `qwen-3-4b-litert` declaraba 2,66 GB cuando el fichero pesa **2,27 GB** — una descarga completa se
+  habría marcado como corrupta y el modelo nunca habría estado disponible. Corregidos también
+  `lfm-2.5-1.2b`, `granite-4.0-micro` y `ministral-3-8b` (diferencias de KB, alineadas al byte real).
+
+### Added (catálogo LiteRT y avisos de memoria)
+- **Qwen 3 1.7B LiteRT** (932 MB, `Qwen3-1.7B_dynamic_wi4b32_afp32`) en el catálogo: es el que cabe en
+  equipos de 4–6 GB, donde el 4B no entra.
+- El **aviso de memoria dice las cifras**: «no hay memoria libre para un modelo de 2167 MB (3617 MB
+  libres)», en vez de un «no hay memoria» sin más.
+- La ficha del **Qwen 3 4B** avisa de que necesita ~4,6 GB de RAM libre.
+
+### Changed (una sola app: premium se fusiona en free)
+- **Se retira el sabor `premium`**: queda un único APK con todas las funciones (exportar sesiones,
+  prompts personalizados, benchmark CSV, cloud sync, analítica de uso, API multidispositivo,
+  prioridad de GPU y enrutador de cluster). Se elimina el pin de certificado que solo servía para
+  licenciar el APK premium.
+- El sabor se sigue llamando `free` para no romper las tareas (`assembleFreeDebug`), el CI ni los
+  scripts de QA.
+
+### Changed (backend por modelo)
+- **El backend (CPU/GPU) se recuerda por archivo de modelo**, no con un único valor global: elegir
+  GPU para un modelo ya no se lo impone a los demás. Al seleccionar un modelo se fija el valor
+  heredado como propio, así deja de arrastrar el de otros; los modelos sin preferencia heredan el
+  último usado, para no perder la elección anterior a este cambio.
+
+### Fixed (backend persistente)
+- **«Modo de backend» se recuerda entre arranques**: antes cada inicio volvía a CPU aunque hubiera GPU
+  elegida, porque la selección vivía solo en el spinner. Ahora se guarda en `chatBackendGpu` y el
+  spinner arranca con lo elegido (verificado reiniciando la app: sigue en GPU).
 
 ## [1.5.0] - 2026-11-28
 
@@ -211,225 +410,6 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   la que da un 0.5B, no la de un coder).
 - Sin campos → 400 nombrando `input_prefix`.
 - `tools/api-smoke.sh` **18/18** (dos casos nuevos); tests **417, 0 fallos**; i18n 726/726/726.
-
-### Added (`/tokenize` y `/detokenize`)
-- **`POST /tokenize`** `{content, add_special?, with_pieces?}` → ids reales del tokenizador del modelo,
-  y **`POST /detokenize`** `{tokens:[…]}` → el texto. Sirve para saber cuánto ocupa un prompt de
-  verdad: la app estima con 4 caracteres por token y en español se queda corta —medido: **12 tokens
-  reales frente a 9,8 estimados**—.
-- Ida y vuelta exacta: `detokenize(tokenize(x)) == x`.
-
-### Fixed
-- **La lista de modelos no se refrescaba al entrar en Modelos**: si un fichero se importaba o
-  borraba con la pantalla en segundo plano, la lista seguía mintiendo (incluso mostrando «no hay
-  modelos» con el fichero presente). Ahora se relee al mostrar la pantalla.
-
-### Verified
-- `/tokenize` y `/detokenize` ida y vuelta con el Qwen2.5; `tools/api-smoke.sh` **20/20**.
-
-### Added (`/v1/rerank` y draft model)
-- **`POST /v1/rerank`** (`/rerank` también): `{query, documents, top_n?}` → documentos ordenados por
-  relevancia, con `relevance_score` (logit del motor) y `score` (sigmoide, 0..1, que es lo que esperan
-  muchos clientes). El cargador activa el reranking solo si el fichero parece un reranker
-  (`bge-reranker`, `*-rerank`).
-- **Decodificación especulativa (draft model)**: si en `models/` hay un GGUF con `draft` en el nombre
-  y **de la misma familia** que el modelo cargado, se usa como draft (`setModelDraft`, `draft_max`).
-  Regla de emparejamiento en `ModelPresets.isCompatibleDraft`, con tests: un draft de otra familia no
-  comparte tokenizador y solo daría rechazos, así que se ignora.
-
-### Added (catálogo de modelos)
-- **Tres modelos abliterados** (sin rechazos aprendidos), con URL y tamaño **verificados con HEAD** en
-  los dos mirrors: Qwen2.5 3B Abliterated Q4_K_M (2,10 GB), Huihui Qwen3.5 2B Abliterated Q4_K_M
-  (1,27 GB, con razonamiento) y Hermes 3 Llama 3.2 3B Abliterated Q4_K_M (2,02 GB).
-
-- **Tres Qwen2.5 Coder** (0.5B / 1.5B / 3B Instruct Q4_K_M, repos oficiales de Qwen) para `/infill`:
-  son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
-  la app y pidiéndole una función a medias → «return a + b».
-
-### Added (varias tool_calls en un turno)
-- **Varias llamadas a herramientas en la misma respuesta** ("parallel tool calls"), en los cuatro
-  protocolos: `/v1/chat/completions` (array `tool_calls` y streaming con `index`), `/v1/messages`
-  (varios bloques `tool_use`), `/v1/responses` (varios `function_call` con su `call_id`) y
-  `/api/chat` de Ollama.
-- El formato aceptado es `{"tool_calls":[{…},{…}]}` o directamente un array; la gramática de GGUF
-  también lo permite, con un máximo igual al número de herramientas declaradas.
-- **Rescate de JSON truncado**: un modelo que corta la respuesta a media llamada (`…,"{"tool":"x",`)
-  ya no pierde las llamadas completas que sí emitió.
-- `/api/chat` de Ollama **deja de devolver 500** cuando el modelo es LiteRT (no hay camino nativo):
-  usa el mismo sobre que `/v1/chat/completions`.
-
-### Added (/api/pull)
-- **`/api/pull` descarga de verdad** del catálogo: acepta el nombre de Ollama (`qwen3:1.7b`), el del
-  archivo o la clave, y emite NDJSON con progreso (`completed`, `total`, `percent`) y `success`.
-  Si el modelo ya está en disco responde `already downloaded` sin bajar nada. Con varias candidatas
-  (p. ej. `qwen3` a secas) **no adivina**: 404 enumerando las que encajan, porque un error aquí son
-  gigabytes.
-- `/api/push`, `/api/create`, `/api/copy` y `/api/delete` siguen en 501 con el motivo.
-
-### Changed (una sola app: premium se fusiona en free)
-- **Se retira el sabor `premium`**: queda un único APK con todas las funciones (exportar sesiones,
-  prompts personalizados, benchmark CSV, cloud sync, analítica de uso, API multidispositivo,
-  prioridad de GPU y enrutador de cluster). Se elimina el pin de certificado que solo servía para
-  licenciar el APK premium.
-- El sabor se sigue llamando `free` para no romper las tareas (`assembleFreeDebug`), el CI ni los
-  scripts de QA.
-
-### Added (visión por la API)
-- **Imágenes por HTTP** en `/v1/chat/completions` (`image_url` con data URL) y en `/v1/messages`
-  (bloques `image` con `source.type=base64`). Antes se descartaban **en silencio** y el modelo
-  contestaba sobre nada; ahora viajan al motor como mensaje multimodal.
-- **Se rechaza con motivo claro** lo que no se puede hacer: URL http(s) (no salimos a descargar nada),
-  más de 4 imágenes, más de 8 MB por imagen, tipo no soportado, `.litertlm` (sin visión por esta vía)
-  y modelo sin mmproj.
-- **El proyector visual se empareja solo**: si no hay uno elegido, se busca en `files/mmproj` un
-  `mmproj*.gguf` de la misma familia y talla; con dos candidatos no se elige ninguno (nunca a ciegas).
-
-### Added (interruptor de protocolos)
-- **Ajustes → Servidor local** permite apagar familias de protocolo (Ollama, Anthropic, Responses,
-  extras de llama.cpp): sus rutas devuelven **404** con el motivo, sin reiniciar el servicio.
-  OpenAI-compatible y `/health` no se apagan. No ahorra CPU —las cuatro comparten un mismo servidor y
-  un mismo despacho, medido en 0,08 % en reposo—, pero deja de exponer lo que no se usa. Verificado en
-  dispositivo con las cuatro.
-
-### Added (catálogo LiteRT y avisos de memoria)
-- **Qwen 3 1.7B LiteRT** (932 MB, `Qwen3-1.7B_dynamic_wi4b32_afp32`) en el catálogo: es el que cabe en
-  equipos de 4–6 GB, donde el 4B no entra.
-- El **aviso de memoria dice las cifras**: «no hay memoria libre para un modelo de 2167 MB (3617 MB
-  libres)», en vez de un «no hay memoria» sin más.
-- La ficha del **Qwen 3 4B** avisa de que necesita ~4,6 GB de RAM libre.
-
-### Changed (backend por modelo)
-- **El backend (CPU/GPU) se recuerda por archivo de modelo**, no con un único valor global: elegir
-  GPU para un modelo ya no se lo impone a los demás. Al seleccionar un modelo se fija el valor
-  heredado como propio, así deja de arrastrar el de otros; los modelos sin preferencia heredan el
-  último usado, para no perder la elección anterior a este cambio.
-
-### Added (herramientas en Anthropic y Responses)
-- **Tool calling completo** en `/v1/messages` (`tool_use` con `input_schema`) y en `/v1/responses`
-  (`function_call` con los argumentos como cadena JSON y `call_id`), con su vuelta
-  (`tool_result` / `function_call_output`) y streaming (`input_json_delta`,
-  `function_call_arguments.delta`).
-- **Una llamada a una herramienta no declarada ya no se acepta**: en los caminos sin decodificación
-  restringida el modelo puede inventarse el nombre (se vio devolver el `call_id` como nombre).
-- **Con el resultado de una herramienta en la mano se responde sin el sobre**: si se deja puesto, los
-  modelos vuelven a llamar en bucle (medido con gemma-2-2b y el coder 0.5B).
-- **Los turnos se fusionan por rol**: dos mensajes `user` seguidos hacen que llama.cpp no pueda
-  compilar la plantilla de gemma (`loop.index0 % 2`) y la petición fallaba con 500.
-
-### Fixed
-- `/tokenize` añadía tokens especiales por defecto: un modelo con BOS devolvía `<bos>Hola, mundo` al
-  deshacer. Ahora `add_special` es `false`, como en llama-server.
-
-### Added (Anthropic y Responses)
-- **`POST /v1/messages`** (API de Anthropic): Claude Code y el SDK de Anthropic apuntando al teléfono.
-  `system` aparte, contenido por bloques (`text`, `tool_use`, `tool_result`), herramientas con
-  `input_schema`, `stop_reason` (`end_turn` / `max_tokens` / `tool_use`) y `usage` con `input_tokens` y
-  `output_tokens`. Streaming SSE con el orden de Anthropic (`message_start`, `ping`,
-  `content_block_start/delta/stop`, `message_delta`, `message_stop`) y `input_json_delta` para las
-  herramientas.
-- **`POST /v1/responses`** (API de Responses): `input` como texto o lista de mensajes, `instructions`
-  como sistema, salida en `output[].content[]` con `output_text`, `usage` con los tres contadores y
-  streaming con `response.created`, `output_item.added`, `output_text.delta/done` y
-  `response.completed`. Las herramientas de esta API **todavía no** se traducen.
-
-### Added (contadores de tokens de entrada)
-- **`/v1/chat/completions/input_tokens`**, **`/v1/responses/input_tokens`** y
-  **`/v1/messages/count_tokens`** (Anthropic): devuelven `{"input_tokens": N}` sin generar. Cuentan el
-  prompt **ya renderizado con la plantilla** —y las instrucciones de herramienta si vienen—, no la
-  suma de textos. Verificado: el contador da **45** y la misma petición generando reporta
-  `usage.prompt_tokens: 45`; con herramientas sube a 134 porque las instrucciones van en el prompt.
-
-### Added (guardián de memoria antes de cargar)
-- Antes de crear el motor se compara el tamaño del modelo con `MemAvailable` y los factores **medidos**
-  en este equipo (`InferencePerfProfile.fitsInMemory`): LiteRT en GPU necesita ~3× el fichero, en CPU
-  ~1,9×, GGUF ~1,3× (usa mmap), más 512 MB de reserva. Si lo pedido no cabe, **baja a CPU con aviso**;
-  si no cabe de ninguna forma, **no carga y lo explica** en vez de morir a mitad de la respuesta.
-- Verificado en el Edge 50 Fusion: con el qwen3-4B y GPU elegida, el log dice
-  `no cabe ni en CPU (2167 MB, libre 3794 MB)` y la app sigue viva; el qwen3-0.6B sigue cargando en
-  GPU sin avisos. 5 tests nuevos (**431 en total**).
-
-### Fixed (backend persistente)
-- **«Modo de backend» se recuerda entre arranques**: antes cada inicio volvía a CPU aunque hubiera GPU
-  elegida, porque la selección vivía solo en el spinner. Ahora se guarda en `chatBackendGpu` y el
-  spinner arranca con lo elegido (verificado reiniciando la app: sigue en GPU).
-
-### Investigado (GPU con modelos grandes)
-- **qwen3-4B en GPU**: genera igual que en CPU (60 tokens en la prueba voraz, el mismo recuento) pero
-  **el sistema mata el proceso** al responder — presión de memoria, con el resto de apps en caché
-  muriendo en el mismo segundo. En CPU el mismo modelo vive con **3,9 GB de PSS** y 1,6 GB de heap
-  nativo; en GPU hace falta memoria para los pesos **y** para los búferes.
-- En **CPU** el 4B va a **6,4 caracteres/s** (200 tokens en 104,7 s) y responde completo.
-- El desvío de longitud visto con 0,6 B **no aparece con 4 B**: ahí GPU y CPU producen el mismo número
-  de tokens. El problema de los modelos pequeños int4 era su sensibilidad a la precisión, no el tamaño.
-
-### Added (herramientas en LiteRT)
-- **Tool calling con modelos `.litertlm`**: antes se respondía 400. Ahora se describe cada herramienta
-  en un mensaje de sistema, se pide la llamada como JSON y se traduce a `tool_calls` (con rescate por
-  conteo de llaves si el modelo la escribe suelta). Verificado con qwen3-0.6b: `finish_reason:
-  "tool_calls"` y `get_weather({"city":"Toluca"})`, tanto de una vez como en streaming.
-  Con `.gguf` todo sigue igual: gramática y plantilla nativa, sin cambios.
-
-### Investigado (GPU en LiteRT)
-- **No recorta: se detiene antes.** Con `temperature=0` (voraz, misma semilla) los dos backends
-  divergen **en el primer token** — CPU escribe «1, 2, 3…» y GPU «El, uno, dos…». Con muestreo voraz,
-  logits idénticos darían el mismo texto: **los logits difieren** (el delegado calcula en fp16 y el
-  modelo es int4), así que la GPU llega a su EOS mucho antes. No es el límite de tokens (con
-  `max_tokens=200` y un prompt largo generó 200), ni el muestreo, ni nuestro código.
-
-### Changed (LiteRT-LM 0.18.0 → 0.20.0)
-- Dependencia actualizada a **litertlm-android 0.20.0** (compila e instala sin cambios de código).
-  Novedades que nos sirven: **decodificación especulativa** (`SpeculativeDecodingConfig` con
-  `OFF/ON/ADAPTIVE` y `lenience`), **`tool_choice` nativo** (`ToolChoice.Auto/None/Required/
-  ForcedFunction/AllowedTools`), enmascarado de logits acelerado en GPU (JSON restringido más rápido)
-  y modelos de voz (ASR: Qwen3-ASR; TTS: Kokoro, Qwen3-TTS).
-- **El desvío GPU/CPU no se corrige con la 0.20.0**: mismo prompt y `seed=42`, la GPU generó 56
-  tokens (198 caracteres, 16,8 s) y la CPU 112 (389 caracteres, 67,6 s). El texto difiere desde la
-  primera frase, así que es numérica del delegado con int4, no el muestreo. La GPU va 4× más rápida
-  en esa prueba, pero contesta menos.
-
-### Fixed (LiteRT-LM)
-- **`failed to create engine: invalid argument cache directory`**: el directorio de caché del motor
-  apuntaba a `getExternalFilesDir(null)/ai` y **nunca se creaba** (y podía ser `File(null, "ai")` si
-  el almacenamiento externo no estaba montado). Ahora se crea y hay respaldo al caché interno; el
-  modelo carga con la ruta real.
-- **El camino de la API ignoraba el muestreo**: `top_k`/`top_p`/`seed` estaban fijos en 40/0,95/al azar.
-  Ahora salen de la petición y del preset de la familia (verificado: `top_k=5 top_p=0.5 seed=42`).
-- **El razonamiento se forzaba a `false` en dos sitios** (config de conversación y `sendMessageAsync`)
-  con presupuesto 0. Ahora respeta `thinking`, `reasoning_effort` y el presupuesto `-1`.
-- **`stop` en LiteRT**: el motor no acepta cadenas de parada; se cortan en el texto y se detiene la
-  generación (verificado: «uno dos tres…» con `stop=["tres"]` → «uno dos »).
-- **Parámetros imposibles en LiteRT** (`tools`, `response_format`, `logprobs`) ahora responden 400
-  explicando que hace falta un `.gguf`, en vez de ignorarse en silencio.
-- Retirado del catálogo **LFM 2.5 1.2B Thinking**: carga pero no produce texto (ni por UI ni por API;
-  verificado con qwen3-0.6b como control). No se deja una ficha que descarga 700 MB para nada.
-
-### Added (compatible con Ollama)
-- **Protocolo de Ollama** bajo `/api/*`, para que Open WebUI y los SDK de Ollama usen el teléfono sin
-  adaptador: `/api/version`, `/api/tags` (los GGUF del disco con familia, parámetros y cuantización),
-  `/api/ps`, `/api/show`, `/api/chat` (NDJSON en streaming y de una vez, con `options` y con `tools`),
-  `/api/generate` y `/api/embed` + `/api/embeddings`.
-- Las **herramientas** de `/api/chat` devuelven los argumentos como **objeto**, que es lo que espera
-  Ollama, y se reutiliza el rescate de llamadas escritas como texto.
-- `/api/pull|push|create|copy|delete` responden **501 explicando** que aquí no hay registro de modelos,
-  en vez de fingir un repositorio.
-
-### Fixed
-- **Tool calling con modelos que no saben hacerlo**: un coder (Qwen2.5-Coder) contestaba la llamada
-  como texto (`{"name": "get_weather", "arguments": {…}}`) y el cliente recibía JSON crudo. Ahora se
-  rescata: si el nombre es una herramienta declarada y los argumentos son un objeto, se devuelve
-  `tool_calls` con `finish_reason: "tool_calls"`. Extracción por conteo de llaves (respetando cadenas y
-  escapes), 5 tests, y verificado en el teléfono en `auto` y en `required`.
-
-### Fixed (catálogo)
-- **Tamaños que no coincidían con el fichero real**, comprobando las 29 entradas con HEAD:
-  `qwen-3-4b-litert` declaraba 2,66 GB cuando el fichero pesa **2,27 GB** — una descarga completa se
-  habría marcado como corrupta y el modelo nunca habría estado disponible. Corregidos también
-  `lfm-2.5-1.2b`, `granite-4.0-micro` y `ministral-3-8b` (diferencias de KB, alineadas al byte real).
-
-### Verified
-- `/v1/rerank` con `bge-reranker-v2-m3` en el teléfono: «¿qué es el KV cache?» → KV cache **0,788**,
-  receta **0,000**, `top_n` respetado.
-- 25 de 29 entradas del catálogo verificadas contra el servidor; 4 corregidas.
 
 ## [1.4.21] - 2026-11-28
 
