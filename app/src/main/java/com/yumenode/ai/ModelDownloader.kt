@@ -374,6 +374,15 @@ object ModelDownloader {
             supportsVision = false,
             supportsThinking = true
         ),
+        "qwen-3-1.7b-litert.litertlm" to ModelInfo(
+            name = "Qwen 3 1.7B LiteRT",
+            descriptionRes = R.string.md_046,
+            url = "$HF_MIRROR/litert-community/Qwen3-1.7B/resolve/main/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm",
+            sizeBytes = 977_184_032L,
+            format = ModelFormat.LITERTLM,
+            supportsVision = false,
+            supportsThinking = true
+        ),
         "ministral-3-8b-litert.litertlm" to ModelInfo(
             name = "Ministral 3 8B LiteRT",
             descriptionRes = R.string.md_029,
@@ -391,7 +400,7 @@ object ModelDownloader {
     private val EXTRA_CATALOG = mapOf(
         "mmproj-qwen2-vl-2b-f16.gguf" to ModelInfo(
             name = "mmproj Qwen2-VL 2B f16",
-            descriptionRes = R.string.md_030,
+            descriptionRes = R.string.md_046,
             url = "$HF_MIRROR/bartowski/Qwen2-VL-2B-Instruct-GGUF/resolve/main/mmproj-Qwen2-VL-2B-Instruct-f16.gguf",
             sizeBytes = 1_331_656_192L,
             format = ModelFormat.GGUF,

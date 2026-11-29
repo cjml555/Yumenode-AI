@@ -675,7 +675,8 @@
     <string name="md_025">Liquid AI - Built to reason, very compact</string>
     <string name="md_026">OpenBMB MiniCPM5 - Compact and multilingual</string>
     <string name="md_027">IBM Granite 4.0 - Focused on enterprise and code</string>
-    <string name="md_028">Alibaba Qwen 3 4B - Hybrid reasoning in LiteRT</string>
+    <string name="md_046">Alibaba Qwen 3 1.7B - Hybrid reasoning in LiteRT, fits 4 GB devices</string>
+    <string name="md_028">Alibaba Qwen 3 4B - Hybrid reasoning in LiteRT (needs ~4.6 GB free RAM)</string>
     <string name="md_029">Mistral AI - The most capable LiteRT (needs about 6 GB of RAM)</string>
     <string name="md_030">Vision projector for Qwen2-VL 2B (llama.cpp)</string>
     <string name="md_031">SD 1.5 pruned emaonly - the lightest for mobile</string>
@@ -745,6 +746,6 @@
     <string name="md_043">Qwen2.5 Coder 0.5B, tiny and fast: the one that fits in a phone to test FIM autocompletion via /infill.</string>
     <string name="md_044">Qwen2.5 Coder 1.5B: the best quality/size balance for code and /infill on a phone.</string>
     <string name="md_045">Qwen2.5 Coder 3B: better code, more RAM and slower than the 1.5B; worth it for real work.</string>
-    <string name="s_mem_gpu_fallback">The model does not fit in GPU memory: loading on CPU so the app does not get killed.</string>
-    <string name="s_mem_no_cabe">Not enough free memory for this model, not even on CPU. Close apps or use a smaller quantization.</string>
+    <string name="s_mem_gpu_fallback">The model (%1$d MB) does not fit in GPU memory (%2$d MB free): loading on CPU so the app does not get killed.</string>
+    <string name="s_mem_no_cabe">Not enough free memory for a %1$d MB model (%2$d MB free), not even on CPU. Close apps or use a smaller quantization.</string>
 </resources>

@@ -663,7 +663,7 @@
     <string name="md_025">Liquid AI - 为推理而生，非常紧凑</string>
     <string name="md_026">OpenBMB MiniCPM5 - 紧凑且多语言</string>
     <string name="md_027">IBM Granite 4.0 - 面向企业与代码</string>
-    <string name="md_028">Alibaba Qwen 3 4B - LiteRT 中的混合推理</string>
+    <string name="md_028">Alibaba Qwen 3 4B - LiteRT 中的混合推理（需约 4.6 GB 可用内存）</string>
     <string name="md_029">Mistral AI - 最强的 LiteRT（需要约 6 GB 内存）</string>
     <string name="md_030">Qwen2-VL 2B 的视觉投影器（llama.cpp）</string>
     <string name="md_031">SD 1.5 pruned emaonly — 手机上最轻量</string>
@@ -733,6 +733,7 @@
     <string name="md_043">Qwen2.5 Coder 0.5B，极小且快速：可在任何手机上测试 /infill 的 FIM 自动补全。</string>
     <string name="md_044">Qwen2.5 Coder 1.5B：手机上代码与 /infill 的质量/体积最佳平衡。</string>
     <string name="md_045">Qwen2.5 Coder 3B：代码质量更好，但比 1.5B 更占内存、更慢。</string>
-    <string name="s_mem_gpu_fallback">模型放不进 GPU 显存：改为在 CPU 上加载，以免系统关闭应用。</string>
-    <string name="s_mem_no_cabe">内存不足以加载该模型（即使在 CPU 上）。请关闭其他应用或使用更小的量化。</string>
+    <string name="s_mem_gpu_fallback">模型（%1$d MB）放不进 GPU 显存（%2$d MB 可用）：改为在 CPU 上加载，以免系统关闭应用。</string>
+    <string name="s_mem_no_cabe">内存不足以加载 %1$d MB 的模型（%2$d MB 可用，即使在 CPU 上）。请关闭其他应用或使用更小的量化。</string>
+    <string name="md_046">Alibaba Qwen 3 1.7B - LiteRT 中的混合推理，适配 4 GB 设备</string>
 </resources>

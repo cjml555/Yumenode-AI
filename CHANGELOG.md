@@ -246,6 +246,13 @@ generación previa produce 36 B, que es un KV vacío y no un fallo.
   son los que rellenan huecos de código de verdad. Verificado descargando el 0.5B con el descargador de
   la app y pidiéndole una función a medias → «return a + b».
 
+### Added (catálogo LiteRT y avisos de memoria)
+- **Qwen 3 1.7B LiteRT** (932 MB, `Qwen3-1.7B_dynamic_wi4b32_afp32`) en el catálogo: es el que cabe en
+  equipos de 4–6 GB, donde el 4B no entra.
+- El **aviso de memoria dice las cifras**: «no hay memoria libre para un modelo de 2167 MB (3617 MB
+  libres)», en vez de un «no hay memoria» sin más.
+- La ficha del **Qwen 3 4B** avisa de que necesita ~4,6 GB de RAM libre.
+
 ### Changed (backend por modelo)
 - **El backend (CPU/GPU) se recuerda por archivo de modelo**, no con un único valor global: elegir
   GPU para un modelo ya no se lo impone a los demás. Al seleccionar un modelo se fija el valor

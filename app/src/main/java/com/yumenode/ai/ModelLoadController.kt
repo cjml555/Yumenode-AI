@@ -134,14 +134,22 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
                 "YumenodeMem",
                 "no cabe en GPU (${bytes / 1048576} MB, libre ${libre / 1048576} MB): se usa CPU",
             )
-            host.activity.runOnUiThread { host.toast(host.activity.getString(R.string.s_mem_gpu_fallback)) }
+            val mbModelo = (bytes / 1048576).toInt()
+            val mbLibres = (libre / 1048576).toInt()
+            host.activity.runOnUiThread {
+                host.toast(host.activity.getString(R.string.s_mem_gpu_fallback, mbModelo, mbLibres))
+            }
             return InferencePerfProfile.BACKEND_CPU
         }
         android.util.Log.e(
             "YumenodeMem",
             "no cabe ni en CPU (${bytes / 1048576} MB, libre ${libre / 1048576} MB)",
         )
-        host.activity.runOnUiThread { host.toast(host.activity.getString(R.string.s_mem_no_cabe)) }
+        host.activity.runOnUiThread {
+            host.toast(host.activity.getString(
+                R.string.s_mem_no_cabe, (bytes / 1048576).toInt(), (libre / 1048576).toInt(),
+            ))
+        }
         return null
     }
 
