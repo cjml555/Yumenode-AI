@@ -660,8 +660,15 @@ object ModelDownloader {
     }
 
     /** Verifica integridad del archivo descargado. Delegado en [DownloadIntegrity]. */
-    private fun verifyChecksum(file: File, expectedSha256: String?): Boolean =
+    private fun verifyChecksum(file: File, expectedSha256: String?): Integrity =
         DownloadIntegrity.verify(file, expectedSha256)
+
+    /** Avisa cuando el catalogo no trae hash real: el fichero se acepta sin probar. */
+    private fun warnIfUnverified(modelKey: String, result: Integrity) {
+        if (result == Integrity.UNVERIFIED) {
+            Log.w(TAG, "Sin SHA-256 de confianza en el catálogo para $modelKey: integridad no verificada")
+        }
+    }
 
     /** Verifica si mmproj está disponible para modelos multimodales GGUF */
     fun isMmprojAvailable(context: Context, modelKey: String): Boolean {
@@ -734,7 +741,9 @@ object ModelDownloader {
         val hasPartial = partialMarkerFor(modelFile).exists()
         if (!hasPartial && modelFile.exists() && modelFile.length() > info.sizeBytes * EXISTING_FILE_SIZE_RATIO) {
             Log.i(TAG, "Modelo ya existe: ${modelFile.absolutePath}")
-            if (verifyChecksum(modelFile, info.sha256)) {
+            val existingCheck = verifyChecksum(modelFile, info.sha256)
+            if (existingCheck != Integrity.MISMATCH) {
+                warnIfUnverified(modelKey, existingCheck)
                 DownloadNotifier.complete(context, info.name)
                 return DownloadResult.Success(modelFile.absolutePath, modelKey)
             } else {
@@ -766,7 +775,9 @@ object ModelDownloader {
                     
                     if (result is DownloadResult.Success) {
                         // Verificar checksum si está disponible
-                        if (verifyChecksum(modelFile, info.sha256)) {
+                        val check = verifyChecksum(modelFile, info.sha256)
+                        if (check != Integrity.MISMATCH) {
+                            warnIfUnverified(modelKey, check)
                             DownloadNotifier.complete(context, info.name)
                             return result
                         } else {
