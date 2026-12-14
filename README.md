@@ -191,12 +191,12 @@ powershell -File tools/build-release.ps1
 4. **Chat multimodal**: Toca "+", selecciona "Foto/Galería" (hasta 4 imágenes) y envía al chat.
 5. **Cargar modelo de dibujo**: "Modelos/API → Draw model" → carga tu `.gguf`.
 6. **Invocar dibujo desde chat**: Escribe "dibuja un gato" y se usará el modelo de dibujo cargado.
-7. **Iniciar API Server**: "Modelos/API → Chat model → API" → "Start service" (puerto 8080, clave opcional).
-8. **Usar API en otro dispositivo**:
+7. **Iniciar API Server**: "Modelos/API → Chat model → API" → "Start service" (puerto 8080; una clave Bearer se genera automáticamente y puede consultarse/rotarse en el panel).
+8. **Usar API en otro dispositivo**: incluye siempre `Authorization: Bearer <TU_CLAVE>` en las rutas de datos. Solo `GET /health` (estado mínimo) es público. La API usa HTTP sin cifrado: úsala únicamente en una Wi‑Fi privada de confianza y nunca reenvíes su puerto a Internet.
    ```bash
    curl http://<IP-del-móvil>:8080/v1/chat/completions \
      -H "Content-Type: application/json" \
-     -H "Authorization: Bearer TU_CLAVE" \
+     -H "Authorization: Bearer <TU_CLAVE>" \
      -d '{"model":"gpt-4","messages":[{"role":"user","content":"Hola"}]}'
    ```
 

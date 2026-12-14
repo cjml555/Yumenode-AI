@@ -256,13 +256,35 @@ class ApiService : Service() {
     private fun reconcileOne(role: ApiServer.Role) {
         val enabled = prefs().getBoolean(keyEnabled(role), false)
         val port = prefs().getInt(keyPort(role), defaultPort(role)).coerceIn(1024, 65535)
-        val key = prefs().getString(keyToken(role), null)?.takeIf { it.isNotBlank() }
         val existing = serverOf(role)
 
-        // Already running per current config — leave it
-        if (enabled && existing != null && existing.port == port && existing.apiKey == key) return
+        if (!enabled) {
+            if (existing != null) {
+                publish()
+                existing.stop()
+                setServer(role, null)
+            }
+            setRunning(role, false)
+            setAddress(role, null)
+            return
+        }
 
-        // Config changed or shutting down — stop old instance first
+        val key = ApiSecurity.ensureApiKey(prefs().getString(keyToken(role), null)) { generated ->
+            // Commit before binding: the listener is never exposed with an unpersisted key.
+            prefs().edit().putString(keyToken(role), generated).commit()
+        } ?: run {
+            android.util.Log.e("ApiService", "Cannot start API: failed to persist authentication key for $role")
+            existing?.stop()
+            setServer(role, null)
+            setRunning(role, false)
+            setAddress(role, null)
+            return
+        }
+
+        // Already running per current config — leave it
+        if (existing != null && existing.port == port && existing.apiKey == key) return
+
+        // Config changed — stop old instance first
         if (existing != null) {
             publish()
             existing.stop()
@@ -270,7 +292,6 @@ class ApiService : Service() {
             setRunning(role, false)
             setAddress(role, null)
         }
-        if (!enabled) return
 
         val srv = ApiServer(
             port, key, role,
