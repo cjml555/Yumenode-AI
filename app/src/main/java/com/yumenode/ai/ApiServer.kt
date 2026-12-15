@@ -580,11 +580,16 @@ class ApiServer(
         val arr = JSONArray()
         val name = if (role == Role.CHAT) ChatCore.modelName else DrawCore.modelName
         name?.let {
+            // "working" = esta instalación ya cargó ese modelo con éxito.
+            // No dice que sea el modelo actualmente cargado, sino que está
+            // registrado por el registro de uso.
+            val working = appContext?.let { ctx -> ModelWorking.isWorking(ctx, it) } ?: false
             arr.put(JSONObject()
                 .put("id", it)
                 .put("object", "model")
                 .put("created", System.currentTimeMillis() / 1000)
-                .put("owned_by", "ponko"))
+                .put("owned_by", "ponko")
+                .put("working", working))
         }
         return JSONObject().put("object", "list").put("data", arr)
     }
