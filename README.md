@@ -164,7 +164,7 @@ El endpoint por defecto apunta a ese Worker; en Ajustes puedes pegar otro endpoi
 | compileSdk | 36 |
 | minSdk | 28 |
 | targetSdk | 36 |
-| NDK | 27.3 |
+| NDK | 29.0.14206865 |
 | CMake | 3.31.6 |
 | ABI | arm64-v8a (solo 64-bit ARM) |
 
