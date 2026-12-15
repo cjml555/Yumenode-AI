@@ -4,6 +4,39 @@ All notable changes to this project are documented in this file.
 Format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+- **La API local exige clave siempre.** Antes solo se comprobaba si existía una clave configurada:
+  una instalación nueva, o tras pulsar "Borrar", quedaba accesible a cualquiera que alcanzara la IP
+  del teléfono, incluido `/api/pull`. Ahora toda ruta salvo `GET /health` y el preflight CORS
+  requiere `Authorization: Bearer`.
+- **La clave se genera con `SecureRandom`** (256 bits) y se persiste antes de abrir el puerto; si no
+  se puede guardar, ese servidor no arranca. Sustituye al generador anterior basado en `random()`.
+  Las instalaciones con el servidor ya activado reciben una clave automáticamente.
+- **La comprobación ocurre antes de leer el cuerpo** de la petición: un cliente anónimo ya no puede
+  forzar la reserva de hasta 32 MiB por conexión.
+- **`/health` deja de filtrar** nombre de modelo, `ready`, `busy` y resumen de muestreo; solo
+  devuelve `status` y `role`.
+- **Cola de conexiones acotada** (16 trabajos, 4 workers). Antes la cola era ilimitada y una
+  avalancha de conexiones podía crecer en memoria sin techo.
+- **El botón "Borrar" ahora rota la clave** en vez de eliminarla, y la clave se copia tocándola en el
+  panel.
+
+### Fixed
+- **La verificación de descargas deja de fallar en abierto.** `DownloadIntegrity.verify` devolvía
+  `true` cuando el catálogo traía un hash de ejemplo y también cuando el hash del fichero no se podía
+  calcular. Ahora distingue `VERIFIED`, `UNVERIFIED` (sin hash real: se acepta y se advierte) y
+  `MISMATCH` (hash distinto o no calculable: se rechaza y se borra).
+- **Compartir una imagen grande ya no agota la memoria**: `ACTION_SEND` usa la misma decodificación
+  con muestreo que el import normal (lado mayor ≤ 1280 px).
+- **El prompt deja de aparecer en logcat**: `generate_image` registra solo dimensiones, seed y batch
+  en lugar del volcado completo de parámetros.
+
+### Changed
+- **CI de PR sin permisos de escritura** (`contents: read`) y **acciones fijadas a commit SHA** en
+  lugar de tags mutables, incluidos los workflows de release.
+
 ## [1.6.0] - 2026-11-28
 
 **Hito: la API local habla los cuatro protocolos completos —OpenAI, Ollama, Anthropic y
