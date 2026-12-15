@@ -160,13 +160,22 @@ El endpoint por defecto apunta a ese Worker; en Ajustes puedes pegar otro endpoi
 
 | Dependencia | Versión |
 |-------------|---------|
-| JDK | 17 |
+| JDK | 17 (el build lo usa como *toolchain*) |
 | compileSdk | 36 |
 | minSdk | 28 |
 | targetSdk | 36 |
 | NDK | 27.3 |
 | CMake | 3.31.6 |
 | ABI | arm64-v8a (solo 64-bit ARM) |
+
+No hace falta tener el JDK 17 instalado ni cambiar el JDK del sistema: el proyecto
+declara un *toolchain* de Java 17 y el resolver de foojay. Si tu equipo tiene 21, 25 u
+otro, Gradle descarga el 17 una sola vez (unos 180 MB, en `~/.gradle/jdks`) y compila
+con él. El CI instala el 17 con `setup-java`, así que allí no descarga nada.
+
+Si prefieres que el propio daemon de Gradle también corra en otro JDK, pásalo por
+`JAVA_HOME` en la invocación; no lo fijes con `gradle/gradle-daemon-jvm.properties`,
+porque eso obliga a descargar un JDK concreto en cada runner y ya rompió el CI antes.
 
 ### Firmar y publicar
 

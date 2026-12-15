@@ -139,6 +139,16 @@ android {
     }
 }
 
+// Toolchain de compilación: 17, el mismo que usa el CI, sea cual sea el JDK
+// instalado en la máquina. Junto con el resolver de settings.gradle.kts, un
+// equipo con Java 21 o 25 no necesita downgrade: Gradle provisiona el 17 y lo
+// cachea en ~/.gradle/jdks. `compileOptions` sigue fijando el bytecode en 17.
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
 dependencies {
     // Google LiteRT-LM Android API (loads & runs .litertlm models)
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.20.0")
