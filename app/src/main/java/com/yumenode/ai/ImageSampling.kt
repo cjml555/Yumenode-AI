@@ -1,6 +1,7 @@
 // Yumenode AI · (c) 2026 visitor257 · MIT License · github.com/visitor257/Yumenode AI
 package com.yumenode.ai
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 
 /**
@@ -37,5 +38,19 @@ object ImageSampling {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         openStream()?.use { BitmapFactory.decodeStream(it, null, bounds) }
         return bounds
+    }
+
+    /**
+     * Decodifica con muestreo y devuelve el bitmap ya acotado.
+     *
+     * Única implementación del camino real: el decodificador hace dos pasadas
+     * (dimensiones y píxeles) sobre el mismo stream, por eso el llamante debe
+     * poder abrirlo dos veces, igual que hace un ContentResolver.
+     */
+    fun decode(openStream: () -> java.io.InputStream?, maxDimension: Int = MAX_CHAT_DIMENSION): Bitmap? {
+        val bounds = readBounds(openStream)
+        val sample = sampleSizeFor(bounds.outWidth, bounds.outHeight, maxDimension)
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        return openStream()?.use { BitmapFactory.decodeStream(it, null, opts) }
     }
 }

@@ -49,19 +49,13 @@ object FileManager {
 
     /** Decode image with downsampling to avoid memory issues. Returns input stream or null. */
     fun decodeChatImage(ctx: android.content.Context, uri: Uri): Bitmap? = try {
-        val bounds = ImageSampling.readBounds { ctx.contentResolver.openInputStream(uri) }
-        val sample = ImageSampling.sampleSizeFor(bounds.outWidth, bounds.outHeight)
-        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-        android.graphics.BitmapFactory.decodeStream(
-            ctx.contentResolver.openInputStream(uri), null, opts
-        )?.run {
-            // Compress to JPEG byte stream for better memory usage
-            val baos = ByteArrayOutputStream()
-            compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, baos)
-            // Actually let's just return the bitmap - callers handle it directly
-            this
-        }
-    } catch (_: Throwable) { null }
+        // Misma función que el resto del código de producción: un solo camino,
+        // sin copiar el muestreo en más sitios.
+        ImageSampling.decode({ ctx.contentResolver.openInputStream(uri) })
+    } catch (t: Throwable) {
+        android.util.Log.w("FileManager", "No se pudo leer $uri", t)
+        null
+    }
 }
 
 data class FileRead(

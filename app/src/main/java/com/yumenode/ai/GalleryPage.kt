@@ -9,7 +9,6 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -48,7 +47,6 @@ internal class GalleryPage(
         const val REQ_PERM = 0x9A11
         const val REQ_DELETE = 0x9A12
         private const val COLS = 3
-        private const val MAX_VIEW_PX = 2048
     }
 
     private data class Item(val uri: Uri, val name: String)
@@ -270,11 +268,10 @@ internal class GalleryPage(
     }
 
     private fun decode(uri: Uri): Bitmap? = try {
-        val bounds = ImageSampling.readBounds { activity.contentResolver.openInputStream(uri) }
-        val sample = ImageSampling.sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_VIEW_PX)
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-    } catch (_: Exception) {
+        // Única implementación: la misma que el camino de chat y las pruebas.
+        ImageSampling.decode({ activity.contentResolver.openInputStream(uri) })
+    } catch (t: Throwable) {
+        android.util.Log.w("GalleryPage", "No se pudo leer $uri", t)
         null
     }
 
