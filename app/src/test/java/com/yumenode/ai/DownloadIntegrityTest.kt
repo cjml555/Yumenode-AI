@@ -107,35 +107,36 @@ class DownloadIntegrityTest {
     // ---------- verify ----------
 
     @Test
-    fun aCorrectHashPasses() {
+    fun aCorrectHashIsVerified() {
         val h = DownloadIntegrity.sha256(file)!!
-        assertTrue(DownloadIntegrity.verify(file, h))
+        assertEquals(Integrity.VERIFIED, DownloadIntegrity.verify(file, h))
     }
 
     @Test
-    fun aWrongHashFails() {
-        assertFalse(DownloadIntegrity.verify(file, "0".repeat(64)))
+    fun aWrongHashIsAMismatch() {
+        assertEquals(Integrity.MISMATCH, DownloadIntegrity.verify(file, "0".repeat(64)))
     }
 
     @Test
     fun theComparisonIgnoresCase() {
         val h = DownloadIntegrity.sha256(file)!!
-        assertTrue(DownloadIntegrity.verify(file, h.uppercase()))
+        assertEquals(Integrity.VERIFIED, DownloadIntegrity.verify(file, h.uppercase()))
     }
 
     @Test
-    fun aPlaceholderAcceptsAnything() {
-        // Sin checksum real no se puede comprobar nada: se acepta.
-        assertTrue(DownloadIntegrity.verify(file, "a1b2c3d4e5f6..."))
-        assertTrue(DownloadIntegrity.verify(file, null))
+    fun aPlaceholderIsUnverifiedNotVerified() {
+        // Sin hash real no se puede afirmar que el fichero sea correcto: se
+        // acepta la descarga, pero el resultado NO es "verificado".
+        assertEquals(Integrity.UNVERIFIED, DownloadIntegrity.verify(file, "a1b2c3d4e5f6..."))
+        assertEquals(Integrity.UNVERIFIED, DownloadIntegrity.verify(file, null))
+        assertEquals(Integrity.UNVERIFIED, DownloadIntegrity.verify(file, "  "))
     }
 
     @Test
-    fun anUnreadableFileDoesNotBlockTheDownload() {
-        // Si el hash no se puede calcular (fichero corrupto o sin permisos),
-        // se acepta para no dejar al usuario sin modelo: el error se
-        // comprueba al cargar.
-        assertTrue(DownloadIntegrity.verify(tmp.root, "a".repeat(64)))
+    fun anUnreadableFileWithARealHashIsAMismatch() {
+        // Con un hash real esperado, no poder calcularlo no prueba nada: se
+        // trata como fallo para no aceptar un fichero que no se pudo leer.
+        assertEquals(Integrity.MISMATCH, DownloadIntegrity.verify(tmp.root, "a".repeat(64)))
     }
 
     // ---------- isIncomplete ----------

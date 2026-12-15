@@ -5,6 +5,24 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
+ * Resultado de comprobar la integridad de un fichero descargado.
+ *
+ * Existe para que "no habia hash con el que comprobar" no se confunda con
+ * "el hash coincide": el llamante puede distinguirlos y avisar solo cuando
+ * de verdad se comprobo el contenido.
+ */
+enum class Integrity {
+    /** Hash real calculado y coincidente. */
+    VERIFIED,
+
+    /** No hay hash de confianza en el catalogo: se acepta sin probar. */
+    UNVERIFIED,
+
+    /** Hash real que no coincide, o que no se pudo calcular. */
+    MISMATCH,
+}
+
+/**
  * Verificacion de integridad de los ficheros descargados.
  *
  * Extraido de `ModelDownloader` para que la regla se pueda probar en JVM
@@ -60,14 +78,15 @@ object DownloadIntegrity {
     /**
      * Verifica un fichero contra el checksum esperado.
      *
-     * @return true si el fichero es valido
+     * Sin hash real en el catalogo no hay nada que comprobar: se devuelve
+     * [Integrity.UNVERIFIED], nunca "verificado". Con hash real, un fichero
+     * ilegible es [Integrity.MISMATCH]: no se pudo probar su contenido.
      */
-    fun verify(file: File, expectedSha256: String?): Boolean {
-        // Sin checksum real no hay nada que comprobar: se acepta.
-        if (isPlaceholder(expectedSha256)) return true
+    fun verify(file: File, expectedSha256: String?): Integrity {
+        if (isPlaceholder(expectedSha256)) return Integrity.UNVERIFIED
         val expected = expectedSha256!!.trim()
-        val calculated = sha256(file) ?: return true
-        return calculated.equals(expected, ignoreCase = true)
+        val calculated = sha256(file) ?: return Integrity.MISMATCH
+        return if (calculated.equals(expected, ignoreCase = true)) Integrity.VERIFIED else Integrity.MISMATCH
     }
 
     /**

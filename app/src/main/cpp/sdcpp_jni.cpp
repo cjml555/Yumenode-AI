@@ -417,9 +417,13 @@ Java_com_yumenode_ai_draw_SdCppEngine_nativeGenerate(
              g.hires.steps, g.hires.denoising_strength);
     }
 
+    // El volcado completo de parámetros incluye prompt y negative_prompt: en
+    // logcat eso deja el texto del usuario legible por cualquier app con
+    // acceso a logs. Se registra solo la forma de la petición.
     char* gdump = sd_img_gen_params_to_str(&g);
-    LOGI("generate_image: %s", gdump ? gdump : "(null)");
     if (gdump) free(gdump);
+    LOGI("generate_image: %dx%d, seed=%lld, batch=%d (prompt redactado)",
+         g.width, g.height, (long long) g.seed, g.batch_count);
 
     sd_image_t* out = nullptr;
     int n = 0;

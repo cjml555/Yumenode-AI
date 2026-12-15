@@ -996,9 +996,9 @@ class MainActivity : Activity(), SettingsHost, ThemeAliases, ApiHost, AttachHost
         }
         if (stream != null) {
             runCatching {
-                contentResolver.openInputStream(stream).use { input ->
-                    BitmapFactory.decodeStream(input)
-                }
+                // Misma decodificación acotada que el import normal: sin ella,
+                // una imagen compartida enorme agotaba la memoria del proceso.
+                FileManager.decodeChatImage(this, stream)
             }.getOrNull()?.let { bmp ->
                 val jpeg = java.io.ByteArrayOutputStream().use { out ->
                     bmp.compress(Bitmap.CompressFormat.JPEG, 88, out)
