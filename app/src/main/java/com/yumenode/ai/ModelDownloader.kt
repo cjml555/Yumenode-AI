@@ -54,7 +54,7 @@ object ModelDownloader {
      *    Si el publicador reemplaza el fichero, el hash cambia: hay que
      *    actualizarlo aquí o las descargas nuevas se rechazarán.
      */
-    internal val MODEL_CATALOG = mapOf(
+    internal val BASE_CATALOG = mapOf(
         // GGUF models (llama.cpp)
         "gemma-2-2b-it-q4_k_m.gguf" to ModelInfo(
             name = "Gemma 2 2B Instruct Q4_K_M",
@@ -399,6 +399,64 @@ object ModelDownloader {
             supportsVision = false
         )
     )
+
+    /**
+     * SHA-256 de cada fichero, indexado por la clave del catálogo. Solo se
+     * copiaron hashes verificados contra el blob LFS de Hugging Face con el
+     * tamaño coincidente.
+     */
+    private val MODEL_SHA256: Map<String, String> = mapOf(
+        "deepseek-r1-distill-1.5b-litert-q8.litertlm" to "69b35f01759eed765641ab4af589bbe98131fd2825662a086d9037409b8c1295",
+        "deepseek-r1-distill-qwen-1.5b-q4_k_m.gguf" to "1741e5b2d062b07acf048bf0d2c514dadf2a48f94e2b4aa0cfe069af3838ee2f",
+        "gemma-2-2b-it-q4_k_m.gguf" to "e0aee85060f168f0f2d8473d7ea41ce2f3230c1bc1374847505ea599288a7787",
+        "gemma-2-2b-it-q8_0.gguf" to "2d448a9aab894b8e8e18168cf3f490cb9f65632222f29f93514ac9ecc754debe",
+        "gemma-3-4b-it-q4_k_m.gguf" to "04a43a22e8d2003deda5acc262f68ec1005fa76c735a9962a8c77042a74a7d19",
+        "gemma-3n-e4b-it-q4_k_m.gguf" to "43b489bb77a81bda85180e7c490d40ad7f1d5c2ce654c9b05e15e104bd3c777e",
+        "hermes-3-llama-3.2-3b-abliterated-q4_k_m.gguf" to "d615e591caa346a07814684daa6fd4b52fc2b254b3e50a02c007f42289bb3c8e",
+        "huihui-qwen3.5-2b-abliterated-q4_k_m.gguf" to "aa25eea787afe56a097268f7ed3460cb623e1901d2e89cd2b654cabb42f80636",
+        "hyper-sd-sd15-1step.safetensors" to "a04fd9a535c1e56d38f7590ee72a13fd5ca0409853b4fff021e5a9482cf1ca3b",
+        "llama-3.1-8b-instruct-q4_k_m.gguf" to "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
+        "llama-3.2-1b-instruct-q4_k_m.gguf" to "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83",
+        "llama-3.2-3b-instruct-q4_k_m.gguf" to "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+        "minicpm5-2b-litert.litertlm" to "05b78bb57dd5ded8a76907cc953cbc57d6261ee9fa66fbfca21ae677a897da45",
+        "ministral-3-8b-litert.litertlm" to "1a7bcdb55f762dbd695e8108160132b1ee04547422872a52bc971f9876a402f6",
+        "mistral-7b-instruct-v0.3-q4_k_m.gguf" to "1270d22c0fbb3d092fb725d4d96c457b7b687a5f5a715abe1e818da303e562b6",
+        "mmproj-qwen2-vl-2b-f16.gguf" to "05cc3ae461a7b6aa4023312ccab549ecab77cf8677efee04f049fcbab55b8bc3",
+        "phi-3-mini-4k-instruct-q4_k_m.gguf" to "8a83c7fb9049a9b2e92266fa7ad04933bb53aa1e85136b7b30f1b8000ff2edef",
+        "phi-3.5-mini-instruct-q4_k_m.gguf" to "e4165e3a71af97f1b4820da61079826d8752a2088e313af0c7d346796c38eff5",
+        "phi-4-mini-instruct-q4_k_m.gguf" to "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a",
+        "phi-4-mini-litert-q8.litertlm" to "7764d4deb53800578307be33039476b38a6c370fff71bedb3c0552563e23ab02",
+        "qwen-2.5-1.5b-litert-f32.litertlm" to "708483abb477c10dd8db8cc6b4995bbd9cd2deda5539249a37c218028a669391",
+        "qwen-2.5-1.5b-litert-q8.litertlm" to "c4a9b7289365ab80fe599b844b77ad253eb3c53fb0e5d963d699146a6f01255e",
+        "qwen-3-0.6b-litert.litertlm" to "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108",
+        "qwen-3-1.7b-litert.litertlm" to "2a72330b504a6596d53a2c00923c57173b10f1b83e6a541213ffec08d1fc5de8",
+        "qwen-3-4b-litert.litertlm" to "4877b236f09c0b519958612afeb3c6fc6575c7ce56080d0d3a5406150e0ff9ce",
+        "qwen2.5-0.5b-instruct-q4_k_m.gguf" to "6eb923e7d26e9cea28811e1a8e852009b21242fb157b26149d3b188f3a8c8653",
+        "qwen2.5-1.5b-instruct-q4_k_m.gguf" to "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+        "qwen2.5-3b-instruct-abliterated-q4_k_m.gguf" to "d0b449b22bc346ab75c63d91447e3a65e7735bbcbf102b5e008d8c75028cbb3f",
+        "qwen2.5-3b-instruct-q4_k_m.gguf" to "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+        "qwen2.5-7b-instruct-q4_k_m.gguf" to "65b8fcd92af6b4fefa935c625d1ac27ea29dcb6ee14589c55a8f115ceaaa1423",
+        "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf" to "1d9614638d18024d0fbb36575a15f1302a3adf044df10345688ec4f6e1c4ff32",
+        "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf" to "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046",
+        "qwen2.5-coder-3b-instruct-q4_k_m.gguf" to "724fb256bec1ff062b2f65e4569e871ad2e95ab2a3989723d1769c54294730b7",
+        "qwen2.5-coder-7b-instruct-q4_k_m.gguf" to "1664fccab734674a50763490a8c6931b70e3f2f8ec10031b54806d30e5f956b6",
+        "qwen3-4b-q4_k_m.gguf" to "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a",
+        "realvisxl-v5-q4_0.gguf" to "12d51f81039aa956ecf096d1a8b955127cf507724f8ef669aeb690c769e795f6",
+        "sd-turbo-q8_0.gguf" to "d50be7655f0a554cf8041c145d88b210bd5f3c545423119dee62ae08cae51580",
+        "sd15-emaonly-q4_0.gguf" to "b8944e9fe0b69b36ae1b5bb0185b3a7b8ef14347fe0fa9af6c64c4829022261f",
+        "sd15-emaonly-q8_0.gguf" to "d0555243938c62faeefb4ac93f6c7a053ad373a4290c5256bce229aeb193bf94",
+        "sd21-q4_0.gguf" to "934c951a12233fb8c5034731372748942b503de52206b53b3666900e95db78ae",
+        "sdxl-lightning-2step-q4_0.gguf" to "d42399afdf6cbef9d358c59d29e7fd395b45177fdc7680f09278d91dae83234f",
+        "smollm2-1.7b-instruct-q4_k_m.gguf" to "77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7",
+        "wd14-moat-onnx" to "b8cef913be4c9e8d93f9f903e74271416502ce0b4b04df0ff1e2f00df488aa03",
+    )
+
+    /**
+     * Catálogo público con los hashes aplicados; ausente = sin verificar
+     * (la descarga se acepta como UNVERIFIED).
+     */
+    internal val MODEL_CATALOG: Map<String, ModelInfo> =
+        BASE_CATALOG.mapValues { (key, info) -> info.copy(sha256 = MODEL_SHA256[key]) }
 
     /**
      * Modelos que no son de chat: proyector de visión, difusión y etiquetador.

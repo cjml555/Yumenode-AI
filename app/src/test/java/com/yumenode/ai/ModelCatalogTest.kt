@@ -119,6 +119,14 @@ class ModelCatalogTest {
     }
 
     @Test
+    fun theCatalogIsMainlyVerified() {
+        // Si alguien deja la mayoría de entradas sin hash, el build avisa aunque
+        // cada checksum individual sea válido.
+        val verified = catalog.values.count { it.sha256 != null }
+        assertTrue("solo $verified de ${catalog.size} entradas con SHA-256", verified >= 30)
+    }
+
+    @Test
     fun theCatalogIsNotEmptyOrTruncated() {
         // Suelo, no cifra exacta: si alguien elimina entradas por accidente el
         // build falla; si añade modelos, no hay que tocar el test.
