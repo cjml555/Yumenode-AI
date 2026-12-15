@@ -270,11 +270,8 @@ internal class GalleryPage(
     }
 
     private fun decode(uri: Uri): Bitmap? = try {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        var sample = 1
-        val longest = maxOf(bounds.outWidth, bounds.outHeight)
-        while (longest / sample > MAX_VIEW_PX) sample *= 2
+        val bounds = ImageSampling.readBounds { activity.contentResolver.openInputStream(uri) }
+        val sample = ImageSampling.sampleSizeFor(bounds.outWidth, bounds.outHeight, MAX_VIEW_PX)
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
     } catch (_: Exception) {
