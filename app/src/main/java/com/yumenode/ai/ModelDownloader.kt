@@ -54,7 +54,7 @@ object ModelDownloader {
      *    Si el publicador reemplaza el fichero, el hash cambia: hay que
      *    actualizarlo aquí o las descargas nuevas se rechazarán.
      */
-    private val MODEL_CATALOG = mapOf(
+    internal val MODEL_CATALOG = mapOf(
         // GGUF models (llama.cpp)
         "gemma-2-2b-it-q4_k_m.gguf" to ModelInfo(
             name = "Gemma 2 2B Instruct Q4_K_M",
