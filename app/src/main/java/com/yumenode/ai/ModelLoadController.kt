@@ -234,6 +234,7 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
             host.modelSupportsThinking =
                 host.guessSupportsThinking(path.substringAfterLast('/'))
             host.markModelLoaded(path)
+            ModelWorking.markWorking(host.activity, path)
             host.tagReturnIdx = 0
             host.conversation = null
             host.convThinking = null
@@ -312,6 +313,7 @@ class ModelLoadController(private val host: ModelLoadHost) : ThemeAliases {
             ChatCore.setGpuPriority(host.prefBool(KEY_GPU_PRIORITY, false))
             host.modelSupportsThinking = host.probeThinking(path)
             host.markModelLoaded(path)
+            ModelWorking.markWorking(host.activity, path)
             host.tagReturnIdx = 0
             host.conversation = conv
             host.convThinking = thinking
