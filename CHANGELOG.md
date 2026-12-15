@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   con muestreo que el import normal (lado mayor ≤ 1280 px).
 - **El prompt deja de aparecer en logcat**: `generate_image` registra solo dimensiones, seed y batch
   en lugar del volcado completo de parámetros.
+- **Test de regresión del catálogo (JVM).** Falla el build si un `sha256` deja de ser un SHA-256
+  real, si reaparece el token de ejemplo, si una URL queda en un host no permitido, sin
+  `/resolve/`, apuntando a un fichero distinto del declarado en `remoteName`, con tamaño implausible
+  o duplicada. Comprobado que un hash degradado a `a1b2c3d4e5f6...` rompe los tests.
 
 - **Pruebas instrumentadas del decodificado.** Antes no se podían ejecutar (el APK era solo
   `arm64-v8a` y no había dispositivo ARM64). Con un móvil ARM64 conectado, `ImageSampling.decode`
