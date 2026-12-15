@@ -123,6 +123,11 @@ object SdCppEngine {
         vaeTilingEnabled: Boolean,
         vaeTileSize: Int,
         vaeTileOverlap: Float,
+        controlNetPath: String?,
+        controlImage: ByteArray?,
+        controlWidth: Int,
+        controlHeight: Int,
+        controlStrength: Float,
     ): IntArray?
 
     /** Native hires fix upscaler (sd.cpp's sd_hires_upscaler_t). */
@@ -253,6 +258,11 @@ object SdCppEngine {
         vaeTilingEnabled: Boolean = false,
         vaeTileSize: Int = 512,
         vaeTileOverlap: Float = 0.25f,
+        controlNetPath: String? = null,
+        controlImage: ByteArray? = null,
+        controlWidth: Int = 0,
+        controlHeight: Int = 0,
+        controlStrength: Float = 0f,
     ): Bitmap? {
         val effectiveSeed = if (seed < 0) (System.currentTimeMillis() % 1_000_000_000L) else seed
         val useInit = initImage != null && initImage.isNotEmpty() && initWidth > 0 && initHeight > 0
@@ -274,6 +284,11 @@ object SdCppEngine {
             vaeTilingEnabled,
             vaeTileSize,
             vaeTileOverlap,
+            controlNetPath,
+            controlImage,
+            controlWidth,
+            controlHeight,
+            controlStrength,
         ) ?: return null
         if (px.isEmpty()) return null
         // With hires, output is target size, array laid out at target size
