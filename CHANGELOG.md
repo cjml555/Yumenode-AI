@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **El prompt deja de aparecer en logcat**: `generate_image` registra solo dimensiones, seed y batch
   en lugar del volcado completo de parámetros.
 
+- **Pruebas instrumentadas del decodificado.** Antes no se podían ejecutar (el APK era solo
+  `arm64-v8a` y no había dispositivo ARM64). Con un móvil ARM64 conectado, `ImageSampling.decode`
+  se prueba con `BitmapFactory` de verdad: 4000x3000 sale a 1000x750, 2000x2000 a 1000x1000,
+  800x600 queda intacto y un stream sin imagen devuelve `null`.
+
 ### Changed
 - **CI de PR sin permisos de escritura** (`contents: read`) y **acciones fijadas a commit SHA** en
   lugar de tags mutables, incluidos los workflows de release.
