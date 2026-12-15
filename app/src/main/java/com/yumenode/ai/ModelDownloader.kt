@@ -46,6 +46,13 @@ object ModelDownloader {
      *    sin token, así que se usan mirrors abiertos (bartowski / unsloth / Qwen).
      *  - sizeBytes = Content-Length real del archivo. Si queda corto, un modelo
      *    ya descargado no se reconoce (isModelDownloaded usa el 90% del tamaño).
+     *  - sha256 = hash LFS publicado por Hugging Face, no inventado. Se obtiene de
+     *    `https://huggingface.co/api/models/<repo>?blobs=true` (campo
+     *    `siblings[].lfs.sha256`) y se comprueba que `lfs.size` coincida con
+     *    sizeBytes antes de copiarlo. Un hash de ejemplo ("a1b2c3d4e5f6...")
+     *    desactiva la verificación y debe considerarse un fallo del catálogo.
+     *    Si el publicador reemplaza el fichero, el hash cambia: hay que
+     *    actualizarlo aquí o las descargas nuevas se rechazarán.
      */
     private val MODEL_CATALOG = mapOf(
         // GGUF models (llama.cpp)
@@ -57,7 +64,7 @@ object ModelDownloader {
             format = ModelFormat.GGUF,
             supportsVision = false,
             quantType = "Q4_K_M",
-            sha256 = "a1b2c3d4e5f6..." // placeholder - agregar checksums reales
+            sha256 = "e0aee85060f168f0f2d8473d7ea41ce2f3230c1bc1374847505ea599288a7787"
         ),
         "gemma-2-2b-it-q8_0.gguf" to ModelInfo(
             name = "Gemma 2 2B Instruct Q8_0",
@@ -67,7 +74,7 @@ object ModelDownloader {
             format = ModelFormat.GGUF,
             supportsVision = false,
             quantType = "Q8_0",
-            sha256 = "b2c3d4e5f6a7..."
+            sha256 = "2d448a9aab894b8e8e18168cf3f490cb9f65632222f29f93514ac9ecc754debe"
         ),
         "gemma-3n-e4b-it-q4_k_m.gguf" to ModelInfo(
             name = "Gemma 3n E4B Instruct Q4_K_M",
@@ -77,7 +84,7 @@ object ModelDownloader {
             format = ModelFormat.GGUF,
             supportsVision = false, // el repo público no publica mmproj; sin él no hay visión
             quantType = "Q4_K_M",
-            sha256 = "c3d4e5f6a7b8..."
+            sha256 = "43b489bb77a81bda85180e7c490d40ad7f1d5c2ce654c9b05e15e104bd3c777e"
         ),
         "phi-3-mini-4k-instruct-q4_k_m.gguf" to ModelInfo(
             name = "Phi-3 Mini 4K Instruct Q4_K_M",
@@ -87,7 +94,7 @@ object ModelDownloader {
             format = ModelFormat.GGUF,
             supportsVision = false,
             quantType = "Q4_K_M",
-            sha256 = "d4e5f6a7b8c9..."
+            sha256 = "8a83c7fb9049a9b2e92266fa7ad04933bb53aa1e85136b7b30f1b8000ff2edef"
         ),
         "phi-3.5-mini-instruct-q4_k_m.gguf" to ModelInfo(
             name = "Phi-3.5 Mini Instruct Q4_K_M",
@@ -97,7 +104,7 @@ object ModelDownloader {
             format = ModelFormat.GGUF,
             supportsVision = false,
             quantType = "Q4_K_M",
-            sha256 = "e5f6a7b8c9d0..."
+            sha256 = "e4165e3a71af97f1b4820da61079826d8752a2088e313af0c7d346796c38eff5"
         ),
         "llama-3.2-1b-instruct-q4_k_m.gguf" to ModelInfo(
             name = "Llama 3.2 1B Instruct Q4_K_M",
@@ -107,7 +114,7 @@ object ModelDownloader {
             format = ModelFormat.GGUF,
             supportsVision = false,
             quantType = "Q4_K_M",
-            sha256 = "f6a7b8c9d0e1..."
+            sha256 = "6f85a640a97cf2bf5b8e764087b1e83da0fdb51d7c9fab7d0fece9385611df83"
         ),
         "llama-3.2-3b-instruct-q4_k_m.gguf" to ModelInfo(
             name = "Llama 3.2 3B Instruct Q4_K_M",
@@ -117,7 +124,7 @@ object ModelDownloader {
             format = ModelFormat.GGUF,
             supportsVision = false,
             quantType = "Q4_K_M",
-            sha256 = "a7b8c9d0e1f2..."
+            sha256 = "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff"
         ),
         "qwen2.5-1.5b-instruct-q4_k_m.gguf" to ModelInfo(
             name = "Qwen 2.5 1.5B Instruct Q4_K_M",
@@ -127,7 +134,7 @@ object ModelDownloader {
             format = ModelFormat.GGUF,
             supportsVision = false,
             quantType = "Q4_K_M",
-            sha256 = "b8c9d0e1f2a3..."
+            sha256 = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
         ),
         "qwen2.5-3b-instruct-q4_k_m.gguf" to ModelInfo(
             name = "Qwen 2.5 3B Instruct Q4_K_M",
@@ -137,7 +144,7 @@ object ModelDownloader {
             format = ModelFormat.GGUF,
             supportsVision = false,
             quantType = "Q4_K_M",
-            sha256 = "c9d0e1f2a3b4..."
+            sha256 = "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d"
         ),
 
         // ── Modelos ligeros (ideales para probar rápido) ────────────────────
