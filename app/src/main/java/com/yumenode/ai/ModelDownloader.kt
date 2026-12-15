@@ -368,7 +368,7 @@ object ModelDownloader {
             name = "Granite 4.0 Micro LiteRT",
             descriptionRes = R.string.md_027,
             url = "$HF_MIRROR/litert-community/granite-4.0-micro/resolve/main/granite-4.0-micro_int4.litertlm",
-            sizeBytes = 2_198_585_344L,
+            sizeBytes = 2_199_732_224L,
             format = ModelFormat.LITERTLM,
             supportsVision = false
         ),
@@ -449,6 +449,8 @@ object ModelDownloader {
         "sdxl-lightning-2step-q4_0.gguf" to "d42399afdf6cbef9d358c59d29e7fd395b45177fdc7680f09278d91dae83234f",
         "smollm2-1.7b-instruct-q4_k_m.gguf" to "77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7",
         "wd14-moat-onnx" to "b8cef913be4c9e8d93f9f903e74271416502ce0b4b04df0ff1e2f00df488aa03",
+        "granite-4.0-micro-litert.litertlm" to "7ae099650ece657727346a4acba8a91f66a344786086b92af3aedb5c7051b26a",
+
     )
 
     /**
