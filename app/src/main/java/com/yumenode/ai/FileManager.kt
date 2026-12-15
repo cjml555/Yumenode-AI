@@ -49,11 +49,8 @@ object FileManager {
 
     /** Decode image with downsampling to avoid memory issues. Returns input stream or null. */
     fun decodeChatImage(ctx: android.content.Context, uri: Uri): Bitmap? = try {
-        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
-        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-        var sample = 1
-        while (maxDim / sample > 1280) sample *= 2
+        val bounds = ImageSampling.readBounds { ctx.contentResolver.openInputStream(uri) }
+        val sample = ImageSampling.sampleSizeFor(bounds.outWidth, bounds.outHeight)
         val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
         android.graphics.BitmapFactory.decodeStream(
             ctx.contentResolver.openInputStream(uri), null, opts

@@ -26,8 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **La verificación de descargas deja de fallar en abierto.** `DownloadIntegrity.verify` devolvía
   `true` cuando el catálogo traía un hash de ejemplo y también cuando el hash del fichero no se podía
-  calcular. Ahora distingue `VERIFIED`, `UNVERIFIED` (sin hash real: se acepta y se advierte) y
-  `MISMATCH` (hash distinto o no calculable: se rechaza y se borra).
+  calcular. Ahora distingue `VERIFIED`, `UNVERIFIED` (sin hash con el que comprobar: se acepta y se
+  advierte en log) y `MISMATCH` (hash distinto o no calculable: se rechaza y se borra).
+- **Los nueve modelos del catálogo llevan ya su SHA-256 real**, tomado del blob LFS que publica
+  Hugging Face (`api/models/<repo>?blobs=true`) y aceptado solo si el tamaño declarado coincidía con
+  el del catálogo. Antes eran hashes de ejemplo, así que esas descargas nunca se podían verificar.
+  Si un publicador reemplaza un fichero, el hash hay que actualizarlo o la descarga se rechazará.
 - **Compartir una imagen grande ya no agota la memoria**: `ACTION_SEND` usa la misma decodificación
   con muestreo que el import normal (lado mayor ≤ 1280 px).
 - **El prompt deja de aparecer en logcat**: `generate_image` registra solo dimensiones, seed y batch
