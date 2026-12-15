@@ -456,7 +456,10 @@ object ModelDownloader {
      * (la descarga se acepta como UNVERIFIED).
      */
     internal val MODEL_CATALOG: Map<String, ModelInfo> =
-        BASE_CATALOG.mapValues { (key, info) -> info.copy(sha256 = MODEL_SHA256[key]) }
+        BASE_CATALOG.mapValues { (key, info) ->
+            val sha = MODEL_SHA256[key]
+            info.copy(sha256 = sha, verified = sha != null)
+        }
 
     /**
      * Modelos que no son de chat: proyector de visión, difusión y etiquetador.
@@ -592,6 +595,12 @@ object ModelDownloader {
         val kind: ModelKind = ModelKind.CHAT,
         /** Nombre de archivo remoto cuando no se deriva del nombre visible. */
         val remoteName: String? = null,
+        /**
+         * El catálogo puede verificar la integridad de este modelo: hay un
+         * SHA-256 real disponible. No afirma que el modelo cargue ni funcione
+         * con esta implementación; eso es una comprobación aparte.
+         */
+        val verified: Boolean = sha256 != null,
     ) {
         val displayName: String
             get() = "$name (${format.displayName}${quantType?.let { " - $it" } ?: ""})"

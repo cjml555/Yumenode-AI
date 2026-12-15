@@ -119,6 +119,17 @@ class ModelCatalogTest {
     }
 
     @Test
+    fun theVerifiedFlagMatchesTheHash() {
+        // La bandera no puede afirmar integridad sin un hash real de 64 hex,
+        // ni renunciar a él cuando existe.
+        val bad = catalog.filter { (key, info) ->
+            info.verified != (info.sha256 != null) ||
+                (info.verified && !sha256.matches(info.sha256!!))
+        }.map { it.key }
+        assertTrue("flag de verificación inconsistente: $bad", bad.isEmpty())
+    }
+
+    @Test
     fun theCatalogIsMainlyVerified() {
         // Si alguien deja la mayoría de entradas sin hash, el build avisa aunque
         // cada checksum individual sea válido.
