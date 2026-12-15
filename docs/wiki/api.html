@@ -29,8 +29,7 @@ un cliente de chat o un agente la use como si fuera un servidor remoto.</p>
 <tr><td>GET</td><td><code>/health</code></td><td>Estado del servicio</td></tr>
 </tbody></table>
 <p>Se arranca en <strong>Modelos/API → Chat model → API → Iniciar servicio</strong>. Puerto por defecto
-<strong>8080</strong>; la clave Bearer es <strong>opcional</strong> (si no la pones, cualquiera que alcance la
-dirección puede usarla).</p>
+<strong>8080</strong>; todas las rutas de datos requieren una clave Bearer generada por la app. Solo <code>GET /health</code> (estado mínimo) y las peticiones CORS <code>OPTIONS</code> son públicas. Consulta o rota la clave en el panel de API.</p>
 
 <h3>Ejemplo con curl</h3>
 <pre><code>curl http://192.168.1.50:8080/v1/chat/completions \
@@ -67,9 +66,10 @@ defecto</strong> y es independiente de la de chat: su propio puerto, su propia c
 Los parámetros que el cliente no envía (pasos, CFG, tamaño, sampler, LoRA) usan los ajustes actuales de la
 página Dibujar.</p>
 
-<div class="warn"><b>Seguridad.</b> El servidor escucha en <strong>todas las interfaces</strong> del teléfono.
-Sin clave, cualquiera en tu red puede consumir tu modelo y tu batería. Define una clave y úsalo en una red de
-confianza; exponerlo a internet es bajo tu responsabilidad.</div>
+<div class="warn"><b>Seguridad.</b> El servidor escucha en todas las interfaces. La clave API es obligatoria; HTTP no cifra el tráfico. Úsalo solo en una red privada de confianza; nunca expongas el puerto a Internet.</div>
+
+<div class="note">La API sigue accesible desde otros dispositivos de la LAN, pero ahora siempre exige <code>Authorization: Bearer &lt;TU_CLAVE&gt;</code>. La app genera una clave automáticamente al iniciar, también tras actualizar una instalación antigua; toca la clave en el panel Models/API para copiarla y rótala cuando sea necesario. El endpoint público <code>GET /health</code> solo devuelve estado y rol; las rutas de modelos e inferencia requieren clave.</div>
+<div class="warn"><b>HTTP no cifra el tráfico.</b> La clave y los prompts podrían ser visibles para alguien que supervise la red. Usa una Wi‑Fi privada de confianza; no reenvíes el puerto a Internet ni compartas la clave en una red pública.</div>
 
 <div class="note">La API se detiene al instalar una nueva versión o reiniciar el teléfono: vuelve a pulsar
 <strong>Iniciar servicio</strong>.</div>

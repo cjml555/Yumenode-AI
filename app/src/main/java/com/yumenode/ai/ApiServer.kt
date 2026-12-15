@@ -13,7 +13,6 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.util.concurrent.Executors
 
 /**
  * Minimal HTTP/1.1 server: exposes local models on the phone as an **OpenAI-compatible** interface.
@@ -41,7 +40,7 @@ import java.util.concurrent.Executors
 class ApiServer(
     /** Listening port ([ApiService] uses it to judge whether config changed, needs restart) */
     val port: Int,
-    /** Empty = no validation (user explicitly asked "key can exist or not") */
+    /** 256-bit bearer key required for every route except GET /health and OPTIONS. */
     val apiKey: String?,
     /** Which type of interface this instance serves */
     private val role: Role,
@@ -58,7 +57,9 @@ class ApiServer(
 
     @Volatile private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
-    private val pool = Executors.newFixedThreadPool(4)
+    private val pool = newApiConnectionExecutor { task ->
+        Thread(task, "ponko-api-worker").apply { isDaemon = true }
+    }
 
     @Volatile var running = false
         private set
@@ -82,7 +83,11 @@ class ApiServer(
             acceptThread = Thread({
                 while (running) {
                     val s = try { ss.accept() } catch (_: Throwable) { break }
-                    pool.execute { runCatching { handle(s) } }
+                    try {
+                        pool.execute { runCatching { handle(s) } }
+                    } catch (_: java.util.concurrent.RejectedExecutionException) {
+                        runCatching { s.close() }
+                    }
                 }
             }, "ponko-api-accept").apply { isDaemon = true; start() }
             log("Started, listening 0.0.0.0:$port")
@@ -113,12 +118,22 @@ class ApiServer(
             if (parts.size < 2) return
             val method = parts[0].uppercase()
             val path = parts[1].substringBefore('?')
+            // Preflight is intentionally unauthenticated and is answered without reading headers/body.
+            if (method == "OPTIONS") {
+                respond(s, 204, null, ByteArray(0))
+                return
+            }
             val headers = HashMap<String, String>()
             while (true) {
                 val line = readLine(ins) ?: break
                 if (line.isEmpty()) break
                 val i = line.indexOf(':')
                 if (i > 0) headers[line.substring(0, i).trim().lowercase()] = line.substring(i + 1).trim()
+            }
+            // Reject anonymous or invalid requests before allocating or reading a request body.
+            if (!ApiSecurity.isAuthorized(method, path, headers["authorization"], apiKey)) {
+                respondJson(s, 401, OpenAiApi.error("Valid Bearer API key required", OpenAiApi.ErrorType.INVALID_REQUEST))
+                return
             }
             val len = headers["content-length"]?.toIntOrNull() ?: 0
             val body = if (len in 1..(32 shl 20)) readBytes(ins, len) else ByteArray(0)
@@ -128,14 +143,9 @@ class ApiServer(
 
     private fun route(s: Socket, method: String, path: String, headers: Map<String, String>, body: ByteArray) {
         if (method == "OPTIONS") { respond(s, 204, null, ByteArray(0)); return }
-        // Validation: only validates if key configured (static page /health also passes, so the user can first confirm the service is alive)
-        if (!apiKey.isNullOrEmpty() && path != "/health") {
-            val auth = headers["authorization"] ?: ""
-            val given = auth.removePrefix("Bearer ").trim()
-            if (given != apiKey) {
-                respondJson(s, 401, OpenAiApi.error("Invalid API key", OpenAiApi.ErrorType.INVALID_REQUEST))
-                return
-            }
+        if (!ApiSecurity.isAuthorized(method, path, headers["authorization"], apiKey)) {
+            respondJson(s, 401, OpenAiApi.error("Valid Bearer API key required", OpenAiApi.ErrorType.INVALID_REQUEST))
+            return
         }
 
         // Protocolos apagados en Ajustes: 404 explícito, no un 500 confuso. No ahorra CPU
@@ -159,7 +169,8 @@ class ApiServer(
         }
 
         when {
-            method == "GET" && (path == "/health" || path == "/") -> respondJson(s, 200, healthJson())
+            method == "GET" && path == "/health" -> respondJson(s, 200, healthJson())
+            method == "GET" && path == "/" -> respondJson(s, 404, OpenAiApi.error("Not found", OpenAiApi.ErrorType.INVALID_REQUEST))
             // ---- Rerank: ordenar documentos por relevancia a una consulta ----
             method == "POST" && (path == "/v1/rerank" || path == "/rerank") -> {
                 if (role != Role.CHAT) { wrongRole(s, path, "chat"); return }
@@ -560,23 +571,10 @@ class ApiServer(
             .put("content", texto))
     }
 
-    private fun healthJson(): JSONObject {
-        val o = JSONObject()
-            .put("status", "ok")
-            .put("role", if (role == Role.CHAT) "chat" else "draw")
-        if (role == Role.CHAT) {
-            o.put("model", ChatCore.modelName ?: JSONObject.NULL)
-                .put("ready", ChatCore.isReady())
-                // Qué muestreo se aplica cuando la petición no lo especifica: se ve, no se adivina.
-                .put("sampling", ModelPresets.summary(ChatCore.modelName))
-                .put("busy", ChatCore.busy)
-        } else {
-            o.put("model", DrawCore.modelName ?: JSONObject.NULL)
-                .put("ready", DrawCore.isReady())
-                .put("busy", DrawCore.busy || DrawCore.uiBusy)
-        }
-        return o
-    }
+    private fun healthJson(): JSONObject = JSONObject()
+        .put("status", "ok")
+        .put("role", if (role == Role.CHAT) "chat" else "draw")
+
 
     private fun modelsJson(): JSONObject {
         val arr = JSONArray()

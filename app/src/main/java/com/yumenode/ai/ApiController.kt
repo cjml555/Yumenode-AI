@@ -33,7 +33,18 @@ class ApiController(private val host: ApiHost) : ThemeAliases {
         b.addrTv.text = if (running) activity.getString(R.string.s_417) else ""
         val key = host.chatPrefs().getString(ApiService.keyToken(role), null)
         b.keyTv.text = activity.getString(R.string.s_409,
-            if (key.isNullOrBlank()) activity.getString(R.string.s_410) else key)
+            if (key.isNullOrBlank()) activity.getString(R.string.s_410) else key,
+            activity.getString(R.string.s_417))
+        b.keyTv.isClickable = !key.isNullOrBlank()
+        b.keyTv.setOnClickListener {
+            val currentKey = host.chatPrefs().getString(ApiService.keyToken(role), null)
+                ?.takeIf { it.isNotBlank() } ?: return@setOnClickListener
+            runCatching {
+                val cm = activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("yumenode-api-key", currentKey))
+                host.toast(activity.getString(R.string.s_416))
+            }
+        }
         b.toggleBtn.text = activity.getString(if (running) R.string.s_408 else R.string.s_407)
         b.toggleBtn.background = activity.rounded(
             if (running) C_SOFT_BTN2 else C_PRIMARY, 12,
@@ -82,21 +93,16 @@ class ApiController(private val host: ApiHost) : ThemeAliases {
         }
     }
 
-    /** Generate a new API key (looks like «redacted:sk-…»)
-     */
+    /** Generate a cryptographically random API key and restart the API if it is active. */
     fun newApiKey(role: ApiServer.Role) {
-        val chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-        val key = "sk-ponko-" + (1..32).map { chars.random() }.joinToString("")
+        val key = ApiSecurity.newApiKey()
         host.chatPrefs().edit().putString(ApiService.keyToken(role), key).apply()
         afterApiConfigChanged(role)
         host.toast(activity.getString(R.string.s_418))
     }
 
-    fun clearApiKey(role: ApiServer.Role) {
-        host.chatPrefs().edit().remove(ApiService.keyToken(role)).apply()
-        afterApiConfigChanged(role)
-        host.toast(activity.getString(R.string.s_418))
-    }
+    /** The old Clear action now rotates the key; an enabled server is never left anonymous. */
+    fun clearApiKey(role: ApiServer.Role) = newApiKey(role)
 
     /** After changing port / key, the service restarts itself so the new config takes effect immediately (no need for user to remember to restart) */
     fun afterApiConfigChanged(role: ApiServer.Role) {

@@ -1,7 +1,7 @@
 name: CI Build (Debug)
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   main_project_module: app
