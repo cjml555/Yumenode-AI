@@ -6,12 +6,19 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
-// El resolver de foojay se quito junto con gradle/gradle-daemon-jvm.properties:
-// fijaba el daemon en JetBrains JDK 25, que en CI habia que descargar de
-// foojay.io en cada run (el HEAD devolvia 400 Bad Request de forma
-// intermitente y el build moria antes de compilar). El proyecto compila con
-// Java 17 y el CI ya instala el JDK con setup-java, asi que no hace falta
-// descargar toolchains.
+// Resolver de toolchains: permite que el build use **Java 17 para compilar**
+// aunque la máquina tenga otro JDK. Si el 17 no está instalado, Gradle lo
+// descarga una vez desde foojay.io (~180 MB) y lo cachea en ~/.gradle/jdks.
+//
+// Es distinto del criterio del daemon (`gradle/gradle-daemon-jvm.properties`),
+// que sí fijaba el JDK **del daemon** en JetBrains 25 y rompía el CI con
+// "400 Bad Request". Aquí el daemon corre con el JDK que haya, y solo la
+// compilación y los tests usan el toolchain 17.
+//
+// El CI sigue instalando 17 con setup-java, así que allí no descarga nada.
+plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
 
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
