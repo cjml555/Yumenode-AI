@@ -443,7 +443,8 @@ Java_com_yumenode_ai_draw_SdCppEngine_nativeGenerate(
         }
     }
     jbyte* ctrlBytes = nullptr;
-    if (controlData != nullptr && controlWidth > 0 && controlHeight > 0) {
+    if (controlData != nullptr && controlWidth > 0 && controlHeight > 0 &&
+        !h->control_net_path.empty()) {
         const jsize need = (jsize) controlWidth * controlHeight * 3;
         if (env->GetArrayLength(controlData) == need) {
             ctrlBytes = env->GetByteArrayElements(controlData, nullptr);
