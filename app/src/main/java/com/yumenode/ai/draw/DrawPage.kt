@@ -691,6 +691,43 @@ class DrawPage(
         }
         paramCard.addView(loraHint)
         t2iContent.addView(paramCard)
+
+        // ---- ControlNet (opcional, sobre la imagen de referencia) ----
+        val cnCard = card()
+        cnCard.addView(title(c.getString(R.string.cn_title)))
+        cnSwitch = android.widget.Switch(c).apply {
+            text = c.getString(R.string.cn_enable)
+            isChecked = prefs().getBoolean("cnEnabled", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("cnEnabled", on).apply() }
+        }
+        cnCard.addView(cnSwitch, c.matchWrap(top = 8))
+        cnPreview = ImageView(c).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+            setPadding(c.dp(4), c.dp(4), c.dp(4), c.dp(4))
+        }
+        cnCard.addView(cnPreview, c.matchWrap(top = 6))
+        cnCard.addView(Button(c).apply {
+            text = c.getString(R.string.cn_image)
+            setOnClickListener { pickControlImage() }
+        }, c.matchWrap(top = 8))
+        cnCard.addView(Button(c).apply {
+            text = c.getString(R.string.cn_model)
+            setOnClickListener { pickControlModel() }
+        }, c.matchWrap(top = 6))
+        cnStrengthBar = android.widget.SeekBar(c).apply {
+            max = 100
+            progress = (prefs().getFloat("cnStrength", 0.5f) * 100).toInt()
+        }
+        cnCard.addView(cnStrengthBar, c.matchWrap(top = 6))
+        cnStatus = TextView(c).apply {
+            textSize = 11.5f
+            setTextColor(subText)
+            text = cnStatusText()
+        }
+        cnCard.addView(cnStatus, c.matchWrap(top = 4))
+        t2iContent.addView(cnCard)
         t2iContent.addView(defaultButtonsRow("t2i"), c.matchWrap(top = 10))
 
         // ---- img2img page ----
@@ -1026,42 +1063,7 @@ class DrawPage(
         imgCard.addView(i2iImgHint)
         box.addView(imgCard)
 
-        // ---- ControlNet (opcional, sobre la imagen de referencia) ----
-        val cnCard = card()
-        cnCard.addView(title(c.getString(R.string.cn_title)))
-        cnSwitch = android.widget.Switch(c).apply {
-            text = c.getString(R.string.cn_enable)
-            isChecked = prefs().getBoolean("cnEnabled", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("cnEnabled", on).apply() }
-        }
-        cnCard.addView(cnSwitch, c.matchWrap(top = 8))
-        cnPreview = ImageView(c).apply {
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            visibility = View.GONE
-            setPadding(c.dp(4), c.dp(4), c.dp(4), c.dp(4))
-        }
-        cnCard.addView(cnPreview, c.matchWrap(top = 6))
-        cnCard.addView(Button(c).apply {
-            text = c.getString(R.string.cn_image)
-            setOnClickListener { pickControlImage() }
-        }, c.matchWrap(top = 8))
-        cnCard.addView(Button(c).apply {
-            text = c.getString(R.string.cn_model)
-            setOnClickListener { pickControlModel() }
-        }, c.matchWrap(top = 6))
-        cnStrengthBar = android.widget.SeekBar(c).apply {
-            max = 100
-            progress = (prefs().getFloat("cnStrength", 0.5f) * 100).toInt()
-        }
-        cnCard.addView(cnStrengthBar, c.matchWrap(top = 6))
-        cnStatus = TextView(c).apply {
-            textSize = 11.5f
-            setTextColor(subText)
-            text = cnStatusText()
-        }
-        cnCard.addView(cnStatus, c.matchWrap(top = 4))
-        box.addView(cnCard)
+
 
         // ---- Prompt ----
         val promptCard = card()
