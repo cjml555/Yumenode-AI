@@ -2834,6 +2834,13 @@ class DrawPage(
         // LoRA weight: 0 = not attached, 1.0 is standard
         val loraScale = DrawParamsLogic.loraScale(loraScaleEdit.text.toString())
 
+        // ControlNet (tarjeta de la página img2img): misma configuración para txt2img.
+        val cnOn = cnSwitch?.isChecked == true
+        val cnSrc = if (cnOn) cnBitmap else null
+        val cnRgb = cnSrc?.let { SdCppEngine.bitmapToRgb888(it) }
+        val cnModel = if (cnOn) cnModelPath else null
+        val cnStrength = (cnStrengthBar?.progress ?: 50) / 100f
+
         // Chat-page generation doesn't go through the UI's setGenerating, so report it manually here:
         // otherwise the API side doesn't know the UI is generating and jumps in on the same native handle
         DrawCore.uiBusy = true
@@ -2864,6 +2871,11 @@ class DrawPage(
                     vaeTilingEnabled = vaeTiling?.first ?: false,
                     vaeTileSize = vaeTiling?.second ?: 512,
                     vaeTileOverlap = vaeTiling?.third ?: 0.25f,
+                    controlNetPath = cnModel,
+                    controlImage = cnRgb,
+                    controlWidth = cnSrc?.width ?: 0,
+                    controlHeight = cnSrc?.height ?: 0,
+                    controlStrength = cnStrength,
                 )
             } ?: throw IllegalStateException(c.getString(R.string.s_147))
             onProgress(steps, steps)
