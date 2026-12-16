@@ -1610,8 +1610,27 @@ class DrawPage(
         act.startActivityForResult(i, REQ_CN_IMAGE)
     }
 
-    /** Pick the ControlNet weights file and copy it to cache as a real path (sd.cpp needs a path) */
+    /** Pick ControlNet weights: downloaded ones first, manual file as fallback */
     private fun pickControlModel() {
+        val dir = java.io.File(c.filesDir, "draw/controlnet").apply { mkdirs() }
+        val files = dir.listFiles { f -> f.isFile }?.sortedBy { it.name } ?: emptyList()
+        if (files.isEmpty()) {
+            pickControlModelManual()
+            return
+        }
+        val names = files.map { it.name }.toTypedArray()
+        android.app.AlertDialog.Builder(c)
+            .setTitle(c.getString(R.string.cn_model))
+            .setItems(names) { _, i ->
+                cnModelPath = files[i].absolutePath
+                cnStatus?.text = cnStatusText()
+            }
+            .setNeutralButton(c.getString(R.string.cn_file)) { _, _ -> pickControlModelManual() }
+            .show()
+    }
+
+    /** Manual ControlNet weights picker: copies the file to filesDir because sd.cpp needs a real path */
+    private fun pickControlModelManual() {
         val i = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
             addCategory(android.content.Intent.CATEGORY_OPENABLE)
             type = "*/*"
