@@ -755,4 +755,9 @@
     <string name="s_api_proto_responses">OpenAI Responses (/v1/responses)</string>
     <string name="s_api_proto_llamacpp">llama.cpp extras (/tokenize, /detokenize, /infill, /props)</string>
     <string name="s_api_proto_hint">Turning one off returns 404 on its routes. It does not save CPU — they all share one server — but it stops exposing what you do not use. OpenAI-compatible is always on.</string>
+    <string name="cn_title">ControlNet</string>
+    <string name="cn_enable">Use ControlNet</string>
+    <string name="cn_image">Control image</string>
+    <string name="cn_model">ControlNet model</string>
+    <string name="cn_none">not set</string>
 </resources>

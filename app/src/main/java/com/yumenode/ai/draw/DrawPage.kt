@@ -1028,9 +1028,9 @@ class DrawPage(
 
         // ---- ControlNet (opcional, sobre la imagen de referencia) ----
         val cnCard = card()
-        cnCard.addView(title("ControlNet"))
+        cnCard.addView(title(c.getString(R.string.cn_title)))
         cnSwitch = android.widget.Switch(c).apply {
-            text = "Usar ControlNet"
+            text = c.getString(R.string.cn_enable)
             isChecked = prefs().getBoolean("cnEnabled", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("cnEnabled", on).apply() }
         }
@@ -1043,11 +1043,11 @@ class DrawPage(
         }
         cnCard.addView(cnPreview, c.matchWrap(top = 6))
         cnCard.addView(Button(c).apply {
-            text = "Imagen de control"
+            text = c.getString(R.string.cn_image)
             setOnClickListener { pickControlImage() }
         }, c.matchWrap(top = 8))
         cnCard.addView(Button(c).apply {
-            text = "Modelo ControlNet"
+            text = c.getString(R.string.cn_model)
             setOnClickListener { pickControlModel() }
         }, c.matchWrap(top = 6))
         cnStrengthBar = android.widget.SeekBar(c).apply {
@@ -1619,8 +1619,8 @@ class DrawPage(
 
     /** Short "image · model" summary for the ControlNet card */
     private fun cnStatusText(): String {
-        val img = if (cnBitmap != null) "imagen" else "sin imagen"
-        val model = cnModelPath?.substringAfterLast('/') ?: "sin modelo"
+        val img = if (cnBitmap != null) c.getString(R.string.cn_image) else c.getString(R.string.cn_none)
+        val model = cnModelPath?.substringAfterLast('/') ?: c.getString(R.string.cn_none)
         return "$img · $model"
     }
 
