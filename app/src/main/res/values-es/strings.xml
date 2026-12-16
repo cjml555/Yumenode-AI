@@ -756,4 +756,9 @@
     <string name="s_api_proto_responses">OpenAI Responses (/v1/responses)</string>
     <string name="s_api_proto_llamacpp">Extras de llama.cpp (/tokenize, /detokenize, /infill, /props)</string>
     <string name="s_api_proto_hint">Apagar uno devuelve 404 en sus rutas. No ahorra CPU —todos comparten un mismo servidor—, pero deja de exponer lo que no usa. OpenAI-compatible siempre está activo.</string>
+    <string name="cn_title">ControlNet</string>
+    <string name="cn_enable">Usar ControlNet</string>
+    <string name="cn_image">Imagen de control</string>
+    <string name="cn_model">Modelo ControlNet</string>
+    <string name="cn_none">sin definir</string>
 </resources>
