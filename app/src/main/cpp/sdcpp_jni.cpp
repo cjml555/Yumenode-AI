@@ -27,6 +27,7 @@ struct SdHandle {
     jobject   pcb = nullptr;    // PreviewCallback（GlobalRef）
     jmethodID pcb_mid = nullptr; // onPreview(III[B)V
     std::atomic<bool> cancelled{false};
+    std::string control_net_path; // ControlNet cargado en el ctx (vacío = ninguna)
 
     // 生命周期保护：nativeFree 可能在推理线程还在跑的时候被调用（Activity onDestroy、
     // 换模型、切主题…）。此时不能直接 free_sd_ctx —— 那会销毁正在使用的 VAE/UNet，
@@ -266,7 +267,9 @@ Java_com_yumenode_ai_draw_SdCppEngine_nativeGenerate(
         jbyteArray initData, jint initWidth, jint initHeight, jfloat strength,
         jboolean hiresEnabled, jint hiresTargetWidth, jint hiresTargetHeight,
         jint hiresSteps, jfloat hiresDenoiseStrength, jint hiresUpscaler,
-        jboolean vaeTilingEnabled, jint vaeTileSize, jfloat vaeTileOverlap) {
+        jboolean vaeTilingEnabled, jint vaeTileSize, jfloat vaeTileOverlap,
+        jstring controlNetPath, jbyteArray controlData, jint controlWidth, jint controlHeight,
+        jfloat controlStrength) {
     SdHandle* h = reinterpret_cast<SdHandle*>(handle);
     if (h == nullptr || h->ctx == nullptr) return nullptr;
 
@@ -425,9 +428,39 @@ Java_com_yumenode_ai_draw_SdCppEngine_nativeGenerate(
     LOGI("generate_image: %dx%d, seed=%lld, batch=%d (prompt redactado)",
          g.width, g.height, (long long) g.seed, g.batch_count);
 
+    // ---- ControlNet (opcional) ----
+    if (controlNetPath != nullptr) {
+        const char* cp = env->GetStringUTFChars(controlNetPath, nullptr);
+        if (cp != nullptr) {
+            if (h->control_net_path != cp) {
+                if (!sd_ctx_load_control_net(h->ctx, cp)) {
+                    LOGE("sd_ctx_load_control_net failed: %s", cp);
+                } else {
+                    h->control_net_path = cp;
+                }
+            }
+            env->ReleaseStringUTFChars(controlNetPath, cp);
+        }
+    }
+    jbyte* ctrlBytes = nullptr;
+    if (controlData != nullptr && controlWidth > 0 && controlHeight > 0) {
+        const jsize need = (jsize) controlWidth * controlHeight * 3;
+        if (env->GetArrayLength(controlData) == need) {
+            ctrlBytes = env->GetByteArrayElements(controlData, nullptr);
+            if (ctrlBytes != nullptr) {
+                g.control_image.width   = (uint32_t) controlWidth;
+                g.control_image.height  = (uint32_t) controlHeight;
+                g.control_image.channel = 3;
+                g.control_image.data    = reinterpret_cast<uint8_t*>(ctrlBytes);
+                g.control_strength      = controlStrength;
+            }
+        }
+    }
+
     sd_image_t* out = nullptr;
     int n = 0;
     bool ok = generate_image(h->ctx, &g, &out, &n);
+    if (ctrlBytes != nullptr) env->ReleaseByteArrayElements(controlData, ctrlBytes, JNI_ABORT);
     if (n > 0 && out != nullptr && out->data != nullptr) ok = true;
 
     jintArray result = nullptr;
