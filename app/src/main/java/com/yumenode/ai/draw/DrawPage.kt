@@ -93,6 +93,8 @@ class DrawPage(
         private val SIZE_PRESETS = listOf(64, 128, 256, 384, 512)
         private const val REQ_IMAGE = 0x5D02
         private const val REQ_TAGGER_IMAGE = 0x5D03
+        private const val REQ_CN_IMAGE = 0x5D04
+        private const val REQ_CN_MODEL = 0x5D05
 
         /**
          * TAESD (Tiny AutoEncoder): distilled mini VAE replacing the full VAE for encode/decode.
@@ -449,6 +451,12 @@ class DrawPage(
 
     /** Reference image picked for img2img (memory only; gone when the process ends) */
     private var i2iBitmap: Bitmap? = null
+    private var cnBitmap: Bitmap? = null
+    private var cnModelPath: String? = null
+    private var cnSwitch: android.widget.Switch? = null
+    private var cnStrengthBar: android.widget.SeekBar? = null
+    private var cnPreview: ImageView? = null
+    private var cnStatus: TextView? = null
 
     // ---- Tagger-only views ----
     private lateinit var tabTagger: TextView
@@ -1018,6 +1026,43 @@ class DrawPage(
         imgCard.addView(i2iImgHint)
         box.addView(imgCard)
 
+        // ---- ControlNet (opcional, sobre la imagen de referencia) ----
+        val cnCard = card()
+        cnCard.addView(title("ControlNet"))
+        cnSwitch = android.widget.Switch(c).apply {
+            text = "Usar ControlNet"
+            isChecked = prefs().getBoolean("cnEnabled", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("cnEnabled", on).apply() }
+        }
+        cnCard.addView(cnSwitch, c.matchWrap(top = 8))
+        cnPreview = ImageView(c).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+            setPadding(c.dp(4), c.dp(4), c.dp(4), c.dp(4))
+        }
+        cnCard.addView(cnPreview, c.matchWrap(top = 6))
+        cnCard.addView(Button(c).apply {
+            text = "Imagen de control"
+            setOnClickListener { pickControlImage() }
+        }, c.matchWrap(top = 8))
+        cnCard.addView(Button(c).apply {
+            text = "Modelo ControlNet"
+            setOnClickListener { pickControlModel() }
+        }, c.matchWrap(top = 6))
+        cnStrengthBar = android.widget.SeekBar(c).apply {
+            max = 100
+            progress = (prefs().getFloat("cnStrength", 0.5f) * 100).toInt()
+        }
+        cnCard.addView(cnStrengthBar, c.matchWrap(top = 6))
+        cnStatus = TextView(c).apply {
+            textSize = 11.5f
+            setTextColor(subText)
+            text = cnStatusText()
+        }
+        cnCard.addView(cnStatus, c.matchWrap(top = 4))
+        box.addView(cnCard)
+
         // ---- Prompt ----
         val promptCard = card()
         promptCard.addView(title(c.getString(R.string.s_108)))
@@ -1552,6 +1597,31 @@ class DrawPage(
             type = "image/*"
         }
         act.startActivityForResult(i, REQ_IMAGE)
+    }
+
+    /** Pick the ControlNet conditioning image */
+    private fun pickControlImage() {
+        val i = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        act.startActivityForResult(i, REQ_CN_IMAGE)
+    }
+
+    /** Pick the ControlNet weights file and copy it to cache as a real path (sd.cpp needs a path) */
+    private fun pickControlModel() {
+        val i = android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).apply {
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        act.startActivityForResult(i, REQ_CN_MODEL)
+    }
+
+    /** Short "image · model" summary for the ControlNet card */
+    private fun cnStatusText(): String {
+        val img = if (cnBitmap != null) "imagen" else "sin imagen"
+        val model = cnModelPath?.substringAfterLast('/') ?: "sin modelo"
+        return "$img · $model"
     }
 
     /** Decode the picked image; downsample proportionally past 2048 px to avoid OOM */
@@ -2962,6 +3032,9 @@ class DrawPage(
         val loraScale = DrawParamsLogic.loraScale(i2iLoraScaleEdit.text.toString())
 
         if (activeBackend.startsWith("Vulkan")) GpuTrial.begin(prefs())
+        val cnOn = cnSwitch?.isChecked == true
+        val cnSrc = if (cnOn) cnBitmap else null
+        val cnRgb = cnSrc?.let { SdCppEngine.bitmapToRgb888(it) }
         val bmp = withContext(Dispatchers.IO) {
             val rgb = SdCppEngine.bitmapToRgb888(src)
             SdCppEngine.render(
@@ -2988,6 +3061,11 @@ class DrawPage(
                 vaeTilingEnabled = vaeTiling?.first ?: false,
                 vaeTileSize = vaeTiling?.second ?: 512,
                 vaeTileOverlap = vaeTiling?.third ?: 0.25f,
+                controlNetPath = if (cnOn) cnModelPath else null,
+                controlImage = cnRgb,
+                controlWidth = cnSrc?.width ?: 0,
+                controlHeight = cnSrc?.height ?: 0,
+                controlStrength = (cnStrengthBar?.progress ?: 50) / 100f,
             )
         } ?: throw IllegalStateException(c.getString(R.string.s_147))
         onProgress(steps, steps)
@@ -3032,15 +3110,42 @@ class DrawPage(
     }
 
     fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?): Boolean {
-        if (requestCode != REQ_IMAGE && requestCode != REQ_TAGGER_IMAGE) return false
+        if (requestCode != REQ_IMAGE && requestCode != REQ_TAGGER_IMAGE &&
+            requestCode != REQ_CN_IMAGE && requestCode != REQ_CN_MODEL) return false
         if (resultCode != Activity.RESULT_OK) return true
         val uri = data?.data ?: return true
+        if (requestCode == REQ_CN_MODEL) {
+            scope.launch {
+                val f = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val name = "controlnet_" + (uri.lastPathSegment?.substringAfterLast('/') ?: "model.bin")
+                        val out = java.io.File(c.filesDir, name)
+                        c.contentResolver.openInputStream(uri)?.use { input ->
+                            out.outputStream().use { input.copyTo(it) }
+                        }
+                        out
+                    }.getOrNull()
+                }
+                if (f != null && f.length() > 0) {
+                    cnModelPath = f.absolutePath
+                    cnStatus?.text = cnStatusText()
+                } else {
+                    c.toast(c.getString(R.string.s_215), short = true)
+                }
+            }
+            return true
+        }
         scope.launch {
             val bmp = withContext(Dispatchers.IO) { decodePickedImage(uri) }
             if (bmp == null) {
                 c.toast(c.getString(R.string.s_215), short = true)
             } else if (requestCode == REQ_IMAGE) {
                 applyPickedImage(bmp)
+            } else if (requestCode == REQ_CN_IMAGE) {
+                cnBitmap = bmp
+                cnPreview?.setImageBitmap(bmp)
+                cnPreview?.visibility = View.VISIBLE
+                cnStatus?.text = cnStatusText()
             } else {
                 applyTaggerImage(bmp)
             }
