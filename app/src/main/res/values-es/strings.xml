@@ -761,4 +761,8 @@
     <string name="cn_image">Imagen de control</string>
     <string name="cn_model">Modelo ControlNet</string>
     <string name="cn_none">sin definir</string>
+    <string name="md_cn_sd15_canny">ControlNet para SD 1.5: bordes (canny)</string>
+    <string name="md_cn_sd15_depth">ControlNet para SD 1.5: mapa de profundidad</string>
+    <string name="md_cn_sdxl_canny">ControlNet para SDXL: bordes (canny)</string>
+    <string name="cn_file">Archivo…</string>
 </resources>

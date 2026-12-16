@@ -148,6 +148,7 @@ class DownloadPage(
                     ModelDownloader.ModelKind.TAGGER ->
                         info.remoteName?.substringAfterLast('.')?.uppercase() ?: "ONNX"
                     ModelDownloader.ModelKind.LORA -> "LoRA"
+                    ModelDownloader.ModelKind.CONTROLNET -> "ControlNet"
                 }
                 textSize = 11f
                 setTextColor(
@@ -158,6 +159,7 @@ class DownloadPage(
                         ModelDownloader.ModelKind.DRAW -> 0xFFFF7A00.toInt()
                         ModelDownloader.ModelKind.TAGGER -> 0xFF00BCD4.toInt()
                         ModelDownloader.ModelKind.LORA -> 0xFFE91E63.toInt()
+                        ModelDownloader.ModelKind.CONTROLNET -> 0xFF3F51B5.toInt()
                     }
                 )
                 background = rounded(Color.WHITE, 4)

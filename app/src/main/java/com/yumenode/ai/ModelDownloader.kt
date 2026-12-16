@@ -397,7 +397,38 @@ object ModelDownloader {
             sizeBytes = 5_039_210_496L,
             format = ModelFormat.LITERTLM,
             supportsVision = false
-        )
+        ),
+        "controlnet-sd15-canny.safetensors" to ModelInfo(
+            name = "ControlNet SD1.5 Canny",
+            descriptionRes = R.string.md_cn_sd15_canny,
+            url = "$HF_MIRROR/comfyanonymous/ControlNet-v1-1_fp16_safetensors/resolve/main/control_v11p_sd15_canny_fp16.safetensors",
+            sizeBytes = 722_601_100L,
+            format = ModelFormat.SAFETENSORS,
+            supportsVision = false,
+            kind = ModelKind.CONTROLNET,
+            remoteName = "control_v11p_sd15_canny_fp16.safetensors"
+        ),
+        "controlnet-sd15-depth.safetensors" to ModelInfo(
+            name = "ControlNet SD1.5 Depth",
+            descriptionRes = R.string.md_cn_sd15_depth,
+            url = "$HF_MIRROR/comfyanonymous/ControlNet-v1-1_fp16_safetensors/resolve/main/control_v11f1p_sd15_depth_fp16.safetensors",
+            sizeBytes = 722_601_100L,
+            format = ModelFormat.SAFETENSORS,
+            supportsVision = false,
+            kind = ModelKind.CONTROLNET,
+            remoteName = "control_v11f1p_sd15_depth_fp16.safetensors"
+        ),
+        "controlnet-sdxl-canny.safetensors" to ModelInfo(
+            name = "ControlNet SDXL Canny",
+            descriptionRes = R.string.md_cn_sdxl_canny,
+            url = "$HF_MIRROR/xinsir/controlnet-canny-sdxl-1.0/resolve/main/diffusion_pytorch_model.safetensors",
+            sizeBytes = 2_502_139_104L,
+            format = ModelFormat.SAFETENSORS,
+            supportsVision = false,
+            kind = ModelKind.CONTROLNET,
+            remoteName = "diffusion_pytorch_model.safetensors"
+        ),
+
     )
 
     /**
@@ -451,6 +482,9 @@ object ModelDownloader {
         "wd14-moat-onnx" to "b8cef913be4c9e8d93f9f903e74271416502ce0b4b04df0ff1e2f00df488aa03",
         "granite-4.0-micro-litert.litertlm" to "7ae099650ece657727346a4acba8a91f66a344786086b92af3aedb5c7051b26a",
 
+        "controlnet-sd15-canny.safetensors" to "8932b66e15aae835b3490dbf989f56c253104cee08a88bf21283762f557c9f10",
+        "controlnet-sd15-depth.safetensors" to "1c4a79aa52fb63f607cb9ff479ea5aa1923b6ceb21267bd14b69bd05d7b617be",
+        "controlnet-sdxl-canny.safetensors" to "bf47cd757ceaf2572c53321329ef819ea38c09a6e3783588387913cd94dff47c",
     )
 
     /**
@@ -615,6 +649,7 @@ object ModelDownloader {
             ModelKind.TAGGER -> File(context.filesDir, "tagger")
             // Las LoRA viven donde las busca el motor de dibujo (DrawPage.loraDir)
             ModelKind.LORA -> File(context.filesDir, "draw/lora")
+            ModelKind.CONTROLNET -> File(context.filesDir, "draw/controlnet")
         }.apply { mkdirs() }
 
         val fileName: String
@@ -627,7 +662,7 @@ object ModelDownloader {
         val expectedSize: Long get() = sizeBytes
     }
 
-    enum class ModelKind { CHAT, MMPROJ, DRAW, TAGGER, LORA }
+    enum class ModelKind { CHAT, MMPROJ, DRAW, TAGGER, LORA, CONTROLNET }
 
     enum class ModelFormat(val displayName: String) {
         GGUF("GGUF (llama.cpp)"),

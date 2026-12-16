@@ -760,4 +760,8 @@
     <string name="cn_image">Control image</string>
     <string name="cn_model">ControlNet model</string>
     <string name="cn_none">not set</string>
+    <string name="md_cn_sd15_canny">ControlNet for SD 1.5: canny edges</string>
+    <string name="md_cn_sd15_depth">ControlNet for SD 1.5: depth map</string>
+    <string name="md_cn_sdxl_canny">ControlNet for SDXL: canny edges</string>
+    <string name="cn_file">File…</string>
 </resources>
